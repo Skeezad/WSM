@@ -1,0 +1,63 @@
+# WSM
+
+Windows Subsystem for macOS · Local development edition by Skeezad
+
+Modified from the 0.2.8 source snapshot (24395b0). See [NOTICE](NOTICE) for attribution. This source tree contains no Apple installer. No builds have been released. WSM self-updates are disabled for local development.
+
+## Setup review changes
+
+- Choose a connection speed to estimate transfer time before installing. The calculation uses decimal Mbps at constant throughput. Installation and network overhead take extra time.
+- Retry unavailable setup checks or refresh free space after clearing a drive. Incomplete plans no longer enable installation.
+- Cancelling a storage or installer selection leaves its button usable.
+
+Run the setup UI tests with Node.js 22+ using `node --test tests/setup-review.test.cjs`. They simulate service responses and DOM events. Native Windows and macOS validation is still pending.
+
+## How it works
+
+WSM prepares and starts macOS in the background, then connects its applications to the Windows desktop. The background service tracks Mac windows and delivers their contents and input to individual Windows windows. WSM Manager provides setup, the app library and settings; services inside macOS handle application integration and shared resources. QEMU and the graphics stack provide the underlying runtime, with Windows Hypervisor Platform acceleration on supported x64 PCs and software CPU emulation on Windows on ARM.
+
+```text
+Windows desktop & WSM Manager
+        ↓
+Host service & window compositor
+        ↓
+Managed macOS runtime & integration services
+        ↓
+macOS applications
+```
+
+## Project structure
+
+- `src/wsm-core` — host checks and runtime management.
+- `src/wsm-runtime` — background service, app management, setup and streaming.
+- `src/wsm-compositor` — Windows window composition.
+- `src/wsm-manager` — setup wizard and app library interface.
+- `src/wsm-guest` and `src/wsm-guest-agent` — guest-side scripts and integration.
+- `src/wsm-services` and `src/wsm-proto` — services and shared protocol definitions.
+- `tests` — core tests; `packaging` — release packaging.
+
+## Building from source
+
+The native components use C++20, CMake, MSVC and WebView2. Extract the Microsoft.Web.WebView2 SDK into `third_party/webview2`, or configure `-DWSM_WEBVIEW2_DIR=<SDK directory>`. The Windows CI workflow documents a pinned SDK version and builds the native targets with selected headless tests. Release packaging additionally needs the prepared runtime binaries and firmware; CI does not prove that real macOS installation or app/device workflows work.
+
+What you need:
+
+- Visual Studio 2022 or later (or its Build Tools) with **Desktop development with C++** (MSVC v143 or later and a Windows 10/11 SDK);
+- CMake 3.25 or later;
+- the Microsoft.Web.WebView2 NuGet package, at the version `.github/workflows/ci.yml` pins, extracted into `third_party/webview2`.
+
+```powershell
+cmake -S . -B build/native -G "Visual Studio 17 2022" -A x64
+cmake --build build/native --config Release --parallel
+ctest --test-dir build/native -C Release --output-on-failure -E wsm_runtime_storage_tests
+```
+
+The tests use `%TEMP%`, so they run from any folder and drive. `wsm_runtime_storage_tests` makes junctions on other drives and is left out above. `scripts/build-reims-vgpu.ps1` builds the GPU runtime in `<WSM folder>\upstream\reims-vgpu` with the portable MSYS2 toolchain in `<WSM folder>\toolchains\msys64`; it takes the WSM folder from its own location, or from `%WSM_ROOT%`.
+
+## License and attribution
+
+Original WSM code and documentation are licensed under [Apache-2.0](LICENSE), unless otherwise stated. Preserve applicable copyright, license and attribution notices, including [NOTICE](NOTICE), and identify modifications as required by the license. Third-party components retain their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Media, third-party application interfaces and trademarks are not relicensed as WSM source code.
+
+## Acknowledgments
+
+WSM builds on work from QEMU, reims-vgpu, OpenCore, EDK2 and other upstream projects. macOS and related marks belong to Apple Inc.; Windows belongs to Microsoft Corporation. WSM is an independent project and is not affiliated with either company.
