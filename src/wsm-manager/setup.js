@@ -73,7 +73,7 @@ function foot(...buttons) {
 const VIEWS = {
   welcome() {
     pane.innerHTML = `
-      <div class="art bridge" aria-hidden="true"><div class="bridge-window windows-pane"><div class="bridge-caption"><i></i><i></i><i></i><span>Windows</span></div><div class="window-grid"><i></i><i></i><i></i><i></i></div></div><div class="bridge-window mac-pane"><div class="bridge-caption"><i></i><i></i><i></i><span>macOS</span></div><div class="bridge-apps"><span>⌘</span><span>↗</span><span>✦</span></div><div class="bridge-label">Your apps. One workspace.</div></div><div class="bridge-badge">Full compatibility <b>✓</b></div></div>
+      <div class="art bridge" aria-hidden="true"><div class="bridge-window windows-pane"><div class="bridge-caption"><i></i><i></i><i></i><span>Windows</span></div><div class="window-grid"><i></i><i></i><i></i><i></i></div></div><div class="bridge-window mac-pane"><div class="bridge-caption"><i></i><i></i><i></i><span>macOS</span></div><div class="bridge-apps"><span>⌘</span><span>↗</span><span>✦</span></div><div class="bridge-label">Your apps. One workspace.</div></div></div>
       <h2><small class="product-name">Windows Subsystem for macOS</small>Mac apps,<br>on Windows<span class="period">.</span></h2>
       <p class="lede">Launch Mac apps from Start, switch between windows and share files with your PC. WSM takes care of macOS in the background.</p>`;
     foot(["Get started", () => go("review"), true]);

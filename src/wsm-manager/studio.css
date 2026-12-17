@@ -255,8 +255,6 @@ kbd {border:1px solid var(--line);padding:3px 7px;border-radius:6px;font:12px va
 .bridge-apps {display:flex;gap:14px;justify-content:center;margin:25px 0 15px}
 .bridge-apps span {width:54px;height:54px;display:grid;place-items:center;font:32px var(--text);border-radius:14px;color:#b9fff0;background:#ffffff0b;border:1px solid #6be4da55}
 .bridge-label {text-align:center;font:13px var(--text);color:#b8e4e6}
-.bridge-badge {position:absolute;bottom:-2%;right:4%;padding:11px 15px;background:#122d33;border:1px solid #3b8c83;border-radius:30px;font:13px var(--text);color:#a7f4df;box-shadow:0 12px 30px #0005}
-.bridge-badge b {margin-left:14px;color:#64eedb}
 @media(max-height:650px){.bridge{min-height:295px}.product-name{margin-bottom:18px}}
 #add-app svg {color:#052627}
 
@@ -278,12 +276,17 @@ kbd {border:1px solid var(--line);padding:3px 7px;border-radius:6px;font:12px va
    animation:list-enter .15s ease-out both;transform-origin:top center;
  }
  body select::picker(select) {
-   opacity:0;transform:translateY(-5px) scale(.98);transform-origin:top center;
-   transition:opacity .15s ease-out,transform .15s ease-out,display .15s allow-discrete,overlay .15s allow-discrete;
+   opacity:0;
+   transition:opacity .15s ease-out,display .15s allow-discrete,overlay .15s allow-discrete;
  }
- body select:open::picker(select) {opacity:1;transform:translateY(0) scale(1)}
+ body select:open::picker(select) {opacity:1}
  @starting-style {
-   body select:open::picker(select) {opacity:0;transform:translateY(-5px) scale(.98)}
+   body select:open::picker(select) {opacity:0}
  }
  .side-link,.settings .nav-item {transition:background-color .12s,color .12s}
+}
+
+/* Select buttons also carry .btn. Keep their anchor fixed while pressed. */
+body select.btn,body select.btn:hover,body select.btn:active,body select.btn:open {
+ transform:none;
 }
