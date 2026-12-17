@@ -1,3 +1,4 @@
+// Modified by Skeezad: restrict runtime removal to a stopped WSM instance.
 #include "wsm/child_processes.hpp"
 #include "wsm/tray_icon.hpp"
 #include "wsm/process_identity.hpp"
@@ -1871,17 +1872,19 @@ int main() {
             // Setup is POST /api/setup/begin (the wizard), repairs POST /api/setup/repair.
             resp = http_response(410, "Gone", "{\"ok\":false,\"error\":\"Use /api/setup/begin.\"}");
         } else if (method == "POST" && path == "/api/provision/delete") {
-            std::string cmd =
-                "powershell.exe -NoProfile -Command \""
-                "$env:XDG_DATA_HOME='" + wsm_root + "\\runtime'; $env:XDG_CACHE_HOME='" + wsm_root + "\\cache'; "
-                "Get-Process -Name qemu-system-x86_64 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; "
-                "Start-Sleep -Milliseconds 400; "
-                "& '" + wsm_root + "\\cache\\cargo\\bin\\reims-ctl.exe' delete wsm-default --yes 2>&1; "
-                "$vmDir='" + wsm_root + "\\runtime\\reims-ctl\\vms\\wsm-default'; "
-                "if (Test-Path $vmDir) { Remove-Item -Recurse -Force $vmDir }; "
-                "Write-Host 'Deleted wsm-default cleanly (cached installers preserved).'\"";
-            bool ok = provision.start_command(cmd, "Stopping QEMU and removing wsm-default via reims-ctl delete...");
-            resp = http_response(200, "OK", std::string("{\"ok\":") + (ok ? "true" : "false") + "}");
+            // Never interrupt other emulators, and let reims-ctl own its disk cleanup.
+            const auto rt = runtime.status();
+            if (rt.state != wsm::runtime::RtState::Off || rt.pid || rt.qmp_reachable ||
+                provisioner.busy() || installer.busy() || macos27_builder.busy() ||
+                std::filesystem::exists(wsm_root + "\\runtime\\config\\setup-running")) {
+                resp = http_response(409, "Conflict", "{\"ok\":false,\"error\":\"Stop WSM and finish pending jobs before removing the runtime.\"}");
+            } else {
+                const std::string cmd = "\"" + wsm_root + "\\cache\\cargo\\bin\\reims-ctl.exe\" delete wsm-default --yes";
+                if (provision.start_command(cmd, "Removing wsm-default via reims-ctl..."))
+                    resp = http_response(200, "OK", "{\"ok\":true}");
+                else
+                    resp = http_response(409, "Conflict", "{\"ok\":false,\"error\":\"Could not start runtime removal. Check provisioning status.\"}");
+            }
         } else if (method == "GET" && path == "/api/setup/frame") {
             wsm::core::QmpUnixClient qmp;
             std::string ppm_path = wsm::core::resolve_wsm_root() + "\\cache\\tmp\\wsm_setup_frame.ppm";

@@ -1,4 +1,5 @@
 "use strict";
+// Modified by Skeezad: preserve the last valid library and discard stale installation responses.
 // WSM library. Talks to wsmd on 127.0.0.1:17421. Never shows virtualization vocabulary to the user.
 const API = location.origin.startsWith("http") ? location.origin : "http://127.0.0.1:17421";
 const $ = (id) => document.getElementById(id);
@@ -391,14 +392,19 @@ async function installFile(path) {
 
 // Installs can also start from File Explorer, so the library always watches for them.
 let installTimer;
+let installSeq = 0;
 async function pollInstall() {
+  const seq = ++installSeq;
   clearTimeout(installTimer);
   let s;
-  try { s = await api("/api/apps/install/status"); } catch { s = null; }
+  try { s = await api("/api/apps/install/status", { signal: AbortSignal.timeout(15000) }); } catch { s = null; }
+  if (seq !== installSeq) return;
+  if (s?.done && s.ok && !Array.isArray(s.apps)) s = null;
   if (s && s.job) {
     const wasRunning = state.install && state.install.running;
     if (s.running) { state.install = s; renderApps(); }
-    else if (s.done && s.job !== state.lastJobSeen && (wasRunning || state.lastJobSeen)) {
+    else if (s.done && (wasRunning || (state.lastJobSeen && s.job !== state.lastJobSeen))) {
+      state.lastJobSeen = s.job;
       state.install = null;
       if (s.ok) {
         s.apps.forEach((a) => { state.justInstalled.add(a.id); });
@@ -413,6 +419,7 @@ async function pollInstall() {
         }
       } else toast(s.error || "Couldn't install the app.", "bad");
       await refreshApps();
+      if (seq !== installSeq) return;
     }
     if (s.done) state.lastJobSeen = s.job;
   } else if (s && !state.lastJobSeen) state.lastJobSeen = -1;
@@ -873,18 +880,25 @@ function toast(msg, tone = "") {
 }
 
 // ---------- polling ----------
+let appsRequested = 0, appsApplied = 0;
 async function refreshApps() {
-  try { state.apps = await api("/api/apps"); if (!Array.isArray(state.apps)) state.apps = []; } catch { state.apps = []; }
+  const seq = ++appsRequested;
+  let apps;
+  try { apps = await api("/api/apps", { signal: AbortSignal.timeout(15000) }); } catch { return; }
+  if (seq < appsApplied || !Array.isArray(apps)) return;
+  appsApplied = seq;
+  state.apps = apps;
   renderApps();
 }
-// Polls overlap when wsmd is slow (the VM booting): only the newest refresh may write the state,
-// or an older answer arriving late puts back a runtime state or window list that's gone.
-let runtimeSeq = 0;
+// A response may take longer than the polling interval during boot. Allow it to finish.
+let runtimePending = false;
 async function refreshRuntime() {
-  const seq = ++runtimeSeq;
+  if (runtimePending) return;
+  runtimePending = true;
   try {
-    const [vm, setup, wins] = await Promise.all([api("/api/vm/status"), api("/api/provision/status"), api("/api/windows")]);
-    if (seq !== runtimeSeq) return;
+    const opts = { signal: AbortSignal.timeout(15000) };
+    const [vm, setup, wins] = await Promise.all([api("/api/vm/status", opts), api("/api/provision/status", opts), api("/api/windows", opts)]);
+    if (!vm?.state || !Array.isArray(wins) || typeof setup?.vm_exists !== "boolean") throw Error("Incomplete runtime status");
     state.runtime = setup && setup.vm_exists === false ? "not_installed" : vm.state;
     state.setup = setup;
     state.running = new Set(Array.isArray(wins) ? wins.map((w) => w.title) : []);
@@ -895,7 +909,11 @@ async function refreshRuntime() {
         : `Up to ${(vm.ram_mb / 1024).toFixed(0)} GB while Mac apps are open`;
       $("rt-meter").style.width = `${Math.min(100, (used / vm.ram_mb) * 100).toFixed(0)}%`;
     }
-  } catch { if (seq !== runtimeSeq) return; state.runtime = "unknown"; }
+  } catch {
+    state.runtime = "unknown";
+    state.setup = null;
+    state.running.clear();
+  } finally { runtimePending = false; }
   renderStatus();
   renderApps();
 }

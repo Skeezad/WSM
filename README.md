@@ -10,7 +10,13 @@ Modified from the 0.2.8 source snapshot (24395b0). See [NOTICE](NOTICE) for attr
 - Retry unavailable setup checks or refresh free space after clearing a drive. Incomplete plans no longer enable installation.
 - Cancelling a storage or installer selection leaves its button usable.
 
-Run the setup UI tests with Node.js 22+ using `node --test tests/setup-review.test.cjs`. They simulate service responses and DOM events. Native Windows and macOS validation is still pending.
+## Recovery and runtime changes
+
+- Setup checks the active job after a lost response and keeps retry controls available if the request fails.
+- The library keeps the most recent valid list during outages. Slow status requests no longer compete with every timer tick.
+- Runtime removal requires a stopped VM and delegates cleanup to reims-ctl. It no longer stops unrelated QEMU processes or erases files after a failed command.
+
+Run the local tests with Node.js 22+ using `node --test tests/setup-review.test.cjs tests/manager-recovery.test.cjs`. They simulate service responses and DOM events and statically check the removal handler. Native Windows and macOS validation is still pending.
 
 ## How it works
 

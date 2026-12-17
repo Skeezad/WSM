@@ -1,5 +1,5 @@
 "use strict";
-// Modified by Skeezad: validate setup plans and estimate transfer time.
+// Modified by Skeezad: validate setup plans, estimate transfers and recover from service failures.
 function validPlan(p) {
   return !!p && typeof p.reuse_installer === "boolean" &&
     typeof p.whpx_ready === "boolean" &&
@@ -23,7 +23,20 @@ const steps = ["welcome", "runtime", "review", "install"];
 const S = { step: "welcome", runtime: "full", accepted: false, speed: 20, timer: null, shown: 0 };
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-async function api(path, opts) { const r = await fetch(API + path, opts); try { return await r.json(); } catch { return {}; } }
+async function api(path, opts = {}) {
+  try {
+    // Native file pickers can wait indefinitely for the user. Bound only service checks and begin.
+    const bounded = !opts.method || path === "/api/setup/begin";
+    const signal = bounded ? AbortSignal.timeout(15000) : undefined;
+    const r = await fetch(API + path, { cache: "no-store", signal, ...opts });
+    const body = await r.json();
+    if (r.ok === false) return { ok: false, error: body?.error || "WSM rejected the request." };
+    if (body && typeof body === "object" && !Array.isArray(body)) return body;
+  } catch {
+    return { ok: false, error: "Could not reach the WSM service. Check the connection and try again." };
+  }
+  return { ok: false, error: "Invalid response from the WSM service." };
+}
 const gb = (b) => (b / 1e9).toFixed(1).replace(/\.0$/, "") + " GB";
 const CHECK = `<svg viewBox="0 0 12 12"><path d="M2.5 6.5l2.2 2.2 4.8-5"/></svg>`;
 
@@ -105,7 +118,7 @@ const VIEWS = {
   },
 
   async review() {
-    const e = await api("/api/setup/plan", { cache: "no-store", signal: AbortSignal.timeout(15000) }).catch(() => null);
+    const e = await api("/api/setup/plan");
     if (!validPlan(e)) {
       pane.innerHTML = '<h2>Setup check unavailable</h2><p class="lede" role="alert">WSM could not verify download size, storage and virtualization. Check that the WSM service is running and try again.</p>';
       foot(["Check again", () => go("review"), true], ["Back", () => go("runtime")]);
@@ -228,7 +241,7 @@ const VIEWS = {
       warning.textContent = `There isn't enough free space on ${e.drive || "this drive"}: setup needs about ${gb(e.disk_needed_bytes || 40e9)} and ${gb(e.free_bytes || 0)} is free. Free some space or choose another storage location.`;
       pane.appendChild(warning);
     }
-    foot(["Install", () => { S.accepted = true; startInstall(); }, true, lowSpace || whpxUnavailable],
+    foot(["Install", () => { S.accepted = true; return startInstall(); }, true, lowSpace || whpxUnavailable],
          ...(whpxUnavailable || lowSpace ? [["Check again", () => go("review")]] : []),
          ["Back", () => go("runtime")]);
   },
@@ -277,14 +290,33 @@ const PHASES = [
   { name: "Finishing touches", at: 92 },
 ];
 
-async function startInstall() {
-  const r = await api("/api/setup/begin", { method: "POST", body: JSON.stringify({ runtime: S.runtime, license_accepted: S.accepted }) });
-  if (r.ok === false && r.error) {
-    const box = document.createElement("div"); box.className = "err"; box.textContent = r.error;
-    pane.appendChild(box);
-    return;
+let submitting = false;
+async function startInstall(retryBox = null) {
+  if (submitting) return;
+  submitting = true;
+  pane.inert = true;
+  try {
+    const body = { runtime: S.runtime, license_accepted: S.accepted, retry: !!retryBox };
+    const r = await api("/api/setup/begin", { method: "POST", body: JSON.stringify(body) });
+    // The service might have started the job before the reply was lost. Never replay a POST.
+    const current = r.ok === true ? null : await api("/api/setup/progress");
+    if (r.ok === true || current?.busy === true || current?.state === "ready") {
+      await go("install");
+      return;
+    }
+    let box = retryBox || document.getElementById("setup-error");
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "setup-error";
+      box.className = "err";
+      box.setAttribute("role", "alert");
+      pane.appendChild(box);
+    }
+    box.textContent = r.error || "WSM could not confirm installation. Check the service and try again.";
+  } finally {
+    pane.inert = false;
+    submitting = false;
   }
-  go("install");
 }
 
 // Counts the number up smoothly instead of jumping.
@@ -307,6 +339,12 @@ async function poll() {
   clearTimeout(S.timer);
   const s = await api("/api/setup/progress");
   const ring = document.getElementById("ring"); if (!ring) return;
+  if (!s.state || s.state === "unknown") {
+    document.getElementById("eta").textContent = "Reconnecting…";
+    document.getElementById("detail").textContent = "Waiting for WSM. Setup may still be running.";
+    S.timer = setTimeout(poll, 3000);
+    return;
+  }
   const pct = Math.max(1, Math.min(100, Math.round(s.percent || 0)));
   // Download progress belongs to individual files; copy progress is estimated from time.
   // Neither is a truthful percentage of the whole installation.
@@ -325,11 +363,17 @@ async function poll() {
     li.classList.toggle("now", phasePct >= at && phasePct < next && s.state !== "ready");
   });
   const err = document.getElementById("err");
+  if (s.state === "idle" && s.busy === false) {
+    document.getElementById("eta").textContent = "Setup stopped";
+    document.getElementById("detail").textContent = "WSM has no active installation. Review the settings before restarting.";
+    foot(["Review settings", () => go("review"), true]);
+    return;
+  }
   if (s.state === "failed") {
     err.innerHTML = "";
     const box = document.createElement("div"); box.className = "err"; box.textContent = s.error || "Setup stopped.";
     err.appendChild(box);
-    const f = foot(["Try again", async () => { f.remove(); err.innerHTML = ""; await api("/api/setup/begin", { method: "POST", body: JSON.stringify({ runtime: S.runtime, license_accepted: true, retry: true }) }); poll(); }, true],
+    foot(["Try again", () => startInstall(box), true],
                    ["Save diagnostic report", async () => { const r = await api("/api/diagnostics/export", { method: "POST" }); box.textContent = r.ok ? "Report saved to " + r.path : "Couldn't save the report."; }]);
     return;
   }
@@ -337,11 +381,17 @@ async function poll() {
   S.timer = setTimeout(poll, 2000);
 }
 
-(async () => {
+async function resumeSetup() {
   const s = await api("/api/setup/progress");
-  if (s.state && s.state !== "idle" && s.state !== "failed" && s.state !== "ready") { S.accepted = true; go("install"); }
-  else go(location.hash === "#done" ? "done" : "welcome");
-})();
+  if (!s.state || s.state === "unknown") {
+    pane.innerHTML = '<h2>Waiting for WSM</h2><p class="lede" role="alert">Could not check the current installation. Make sure the WSM service is running.</p>';
+    foot(["Check again", resumeSetup, true]);
+    return;
+  }
+  if (s.busy || !["idle", "failed", "ready"].includes(s.state)) { S.accepted = true; go("install"); }
+  else go(s.state === "ready" ? "done" : "welcome");
+}
+resumeSetup();
 
 // Endless animations pause while the window is hidden or in the background: each animated frame
 // redraws the whole window on the GPU (#247). One-off ones (a page or tile coming in) always run, or
