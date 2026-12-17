@@ -1,4 +1,6 @@
+// Modified by Skeezad: correct legacy Windows 10 registry labels on Windows 11 hosts.
 #include "wsm/host_probe.hpp"
+#include <charconv>
 
 #include <windows.h>
 #include <WinHvPlatform.h>
@@ -127,6 +129,13 @@ std::string read_os_version() {
             build = buf;
         }
         RegCloseKey(hKey);
+    }
+    unsigned number = 0;
+    const auto end = build.data() + build.size();
+    const auto parsed = std::from_chars(build.data(), end, number);
+    if (parsed.ec == std::errc{} && parsed.ptr == end && number >= 22000 &&
+        (product == "Windows 10" || product.starts_with("Windows 10 "))) {
+        product.replace(0, 10, "Windows 11");
     }
     return product + " (Build " + build + ")";
 }
