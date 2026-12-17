@@ -506,6 +506,16 @@ $("menu").addEventListener("click", async (e) => {
 });
 document.addEventListener("click", (e) => { if (!$("menu").contains(e.target)) hideMenu(); });
 
+// Short transitions run only on navigation, never on background polling.
+const navigationAnimations = new WeakMap();
+function animateNavigation(element) {
+  if (!element || reduceMotion || !element.animate) return;
+  navigationAnimations.get(element)?.cancel();
+  navigationAnimations.set(element, element.animate([
+    {opacity:0, transform:"translateY(7px)"},
+    {opacity:1, transform:"translateY(0)"}
+  ], {duration:170, easing:"cubic-bezier(.2,.7,.2,1)"}));
+}
 // ---------- settings ----------
 function setSettings(open) {
   $("settings").classList.toggle("open", open);
@@ -1134,6 +1144,8 @@ function chooseLibrary(running) {
   $("app-query").value = "";
   $("shelf").scrollTop = 0;
   filterLibrary();
+  animateNavigation($("shelf"));
+  animateNavigation($("no-match"));
 }
 $("all-apps").onclick = () => chooseLibrary(false);
 $("running-apps").onclick = () => chooseLibrary(true);
@@ -1167,6 +1179,7 @@ function setListMode(list) {
 $("layout").onclick = () => {
   const list = !$("shelf").classList.contains("rows");
   setListMode(list);
+  animateNavigation($("shelf"));
   try { localStorage.setItem("wsm.layout", list ? "list" : "grid"); } catch {}
 };
 try { setListMode(localStorage.getItem("wsm.layout") === "list"); } catch {}

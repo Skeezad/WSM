@@ -259,3 +259,31 @@ kbd {border:1px solid var(--line);padding:3px 7px;border-radius:6px;font:12px va
 .bridge-badge b {margin-left:14px;color:#64eedb}
 @media(max-height:650px){.bridge{min-height:295px}.product-name{margin-bottom:18px}}
 #add-app svg {color:#052627}
+
+/* Navigation is composited, brief and interruptible. */
+@keyframes section-enter {
+ from {opacity:0;transform:translateY(7px)}
+ to {opacity:1;transform:translateY(0)}
+}
+@keyframes list-enter {
+ from {opacity:0;transform:translateY(-5px) scale(.98)}
+ to {opacity:1;transform:translateY(0) scale(1)}
+}
+@media (prefers-reduced-motion:no-preference) {
+ .page:not([hidden]),.pane.in>h2,.pane.in>.lede,.pane.in>.facts,.pane.in>.foot {
+   animation:section-enter .17s cubic-bezier(.2,.7,.2,1) both;
+ }
+ .settings.open {animation:section-enter .18s ease-out both}
+ .system-apps-dialog[open],.menu:not([hidden]) {
+   animation:list-enter .15s ease-out both;transform-origin:top center;
+ }
+ body select::picker(select) {
+   opacity:0;transform:translateY(-5px) scale(.98);transform-origin:top center;
+   transition:opacity .15s ease-out,transform .15s ease-out,display .15s allow-discrete,overlay .15s allow-discrete;
+ }
+ body select:open::picker(select) {opacity:1;transform:translateY(0) scale(1)}
+ @starting-style {
+   body select:open::picker(select) {opacity:0;transform:translateY(-5px) scale(.98)}
+ }
+ .side-link,.settings .nav-item {transition:background-color .12s,color .12s}
+}
