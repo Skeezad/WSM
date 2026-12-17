@@ -14,13 +14,13 @@ function transferTime(bytes, mbps) {
   const hours = Math.floor(minutes / 60);
   return [hours && hours + " h", minutes % 60 && minutes % 60 + " min"].filter(Boolean).join(" ");
 }
-// First-time setup. The user picks a runtime, presses Install (which is also the acceptance of
+// First-time setup uses the full runtime. Pressing Install confirms acceptance of
 // Apple's license, stated right above the button) and watches progress.
 // Every technical step (download, disks, installer, macOS first boot) happens out of sight.
 const API = location.origin;
 const pane = document.getElementById("pane");
-const steps = ["welcome", "runtime", "review", "install"];
-const S = { step: "welcome", runtime: "full", accepted: false, speed: 20, timer: null, shown: 0 };
+const steps = ["welcome", "review", "install"];
+const S = { step: "welcome", accepted: false, speed: 20, timer: null, shown: 0 };
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 async function api(path, opts = {}) {
@@ -73,24 +73,10 @@ function foot(...buttons) {
 const VIEWS = {
   welcome() {
     pane.innerHTML = `
-      <div class="art"><img src="/ui/stack.png" alt="" draggable="false"></div>
-      <h2>Mac apps,<br>on Windows<span class="period">.</span></h2>
+      <div class="art bridge" aria-hidden="true"><div class="bridge-window windows-pane"><div class="bridge-caption"><i></i><i></i><i></i><span>Windows</span></div><div class="window-grid"><i></i><i></i><i></i><i></i></div></div><div class="bridge-window mac-pane"><div class="bridge-caption"><i></i><i></i><i></i><span>macOS</span></div><div class="bridge-apps"><span>⌘</span><span>↗</span><span>✦</span></div><div class="bridge-label">Your apps. One workspace.</div></div><div class="bridge-badge">Full compatibility <b>✓</b></div></div>
+      <h2><small class="product-name">Windows Subsystem for macOS</small>Mac apps,<br>on Windows<span class="period">.</span></h2>
       <p class="lede">Launch Mac apps from Start, switch between windows and share files with your PC. WSM takes care of macOS in the background.</p>`;
-    foot(["Get started", () => go("runtime"), true]);
-  },
-
-  runtime() {
-    pane.innerHTML = `
-      <h2>Choose a runtime</h2>
-      <p class="lede">You can change this later in Settings.</p>
-      <div class="choices" role="radiogroup" aria-label="Runtime">
-        <button class="choice" role="radio" data-v="full"><span class="dot"></span><span><b>Full compatibility <em class="tag">Recommended</em></b><span>Every macOS framework and service. Runs the widest range of apps. Uses about 5 GB of memory while Mac apps are open.</span></span></button>
-        <button class="choice" role="radio" data-v="light" disabled><span class="dot"></span><span><b>Lightweight <em class="tag">Later</em></b><span>Starts faster and uses less memory, for apps that need less of macOS.</span></span></button>
-      </div>`;
-    const sync = () => pane.querySelectorAll(".choice").forEach((c) => c.setAttribute("aria-checked", String(c.dataset.v === S.runtime)));
-    pane.querySelectorAll(".choice").forEach((c) => (c.onclick = () => { S.runtime = c.dataset.v; sync(); }));
-    sync();
-    foot(["Continue", () => go("review"), true], ["Back", () => go("welcome")]);
+    foot(["Get started", () => go("review"), true]);
   },
 
   async review() {
@@ -98,7 +84,7 @@ const VIEWS = {
     const e = await api("/api/setup/plan");
     if (!validPlan(e)) {
       pane.innerHTML = '<h2>Setup check unavailable</h2><p class="lede" role="alert">WSM could not verify download size, storage and virtualization. Check that the WSM service is running and try again.</p>';
-      foot(["Check again", () => go("review"), true], ["Back", () => go("runtime")]);
+      foot(["Check again", () => go("review"), true], ["Back", () => go("welcome")]);
       return;
     }
     const reuse = e.reuse_installer;
@@ -220,7 +206,7 @@ const VIEWS = {
     }
     foot(["Install", () => { S.accepted = true; return startInstall(); }, true, lowSpace || whpxUnavailable],
          ...(whpxUnavailable || lowSpace ? [["Check again", () => go("review")]] : []),
-         ["Back", () => go("runtime")]);
+         ["Back", () => go("welcome")]);
   },
 
   install() {
@@ -273,7 +259,7 @@ async function startInstall(retryBox = null) {
   submitting = true;
   pane.inert = true;
   try {
-    const body = { runtime: S.runtime, license_accepted: S.accepted, retry: !!retryBox };
+    const body = { runtime: "full", license_accepted: S.accepted, retry: !!retryBox };
     const r = await api("/api/setup/begin", { method: "POST", body: JSON.stringify(body) });
     // The service might have started the job before the reply was lost. Never replay a POST.
     const current = r.ok === true ? null : await api("/api/setup/progress");
