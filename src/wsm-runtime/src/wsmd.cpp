@@ -942,6 +942,8 @@ int main() {
         for (;;) {
             Sleep(5000);
             auto st = runtime.status().state;
+            if (streamer.desktop_visible() && (st == wsm::runtime::RtState::Off || st == wsm::runtime::RtState::NotInstalled))
+                streamer.set_desktop_visible(false);
             // Settings > "Free memory when idle": a pause keeps macOS's memory reserved; on PCs
             // with little RAM the user can have WSM shut macOS down instead, 10 minutes after it
             // went idle (an app then opens with a cold start).
@@ -1546,6 +1548,8 @@ int main() {
                  << ",\"uptime_ms\":" << st.uptime_ms
                  << ",\"qmp_reachable\":" << (rt.qmp_reachable ? "true" : "false")
                  << ",\"guest_connected\":" << (streamer.watching() ? "true" : "false")
+                 << ",\"desktop_visible\":" << (streamer.desktop_visible() ? "true" : "false")
+                 << ",\"desktop_frame_ready\":" << (streamer.desktop_frame_ready() ? "true" : "false")
                  << ",\"open_windows\":" << streamer.window_count()
                  << ",\"last_error\":\"" << json_escape_str(st.last_error) << "\""
                  << ",\"qemu_log_tail\":\"" << json_escape_str(vm.read_qemu_log_tail(25)) << "\""
@@ -1559,6 +1563,28 @@ int main() {
             resp = http_response(200, "OK", body.str());
         } else if (method == "GET" && path == "/api/vm/log") {
             resp = http_response(200, "OK", "{\"log\":\"" + json_escape_str(vm.read_qemu_log_tail(100)) + "\"}");
+        } else if (method == "POST" && path == "/api/desktop/show") {
+            if (provisioner.busy() || macos27_builder.busy() ||
+                std::filesystem::exists(wsm_root + "\\runtime\\config\\setup-running")) {
+                resp = http_response(409, "Conflict", "{\"ok\":false,\"error\":\"Finish macOS setup before opening the desktop.\"}");
+            } else if (!std::filesystem::exists(wsm_root + "\\runtime\\config\\runtime-ready.json")) {
+                resp = http_response(409, "Conflict", "{\"ok\":false,\"error\":\"Set up macOS before opening the desktop.\"}");
+            } else if (!compositor.is_running()) {
+                resp = http_response(503, "Service Unavailable", "{\"ok\":false,\"error\":\"The desktop viewer is unavailable. Restart WSM and try again.\"}");
+            } else {
+                ++foreground_requests;
+                std::string desktop_error;
+                if (runtime.ensure_running(desktop_error) && streamer.set_desktop_visible(true)) {
+                    resp = http_response(200, "OK", "{\"ok\":true,\"visible\":true}");
+                } else {
+                    if (desktop_error.empty()) desktop_error = "The desktop viewer is unavailable. Restart WSM and try again.";
+                    resp = http_response(500, "Internal Server Error", "{\"ok\":false,\"error\":\"" + json_escape_str(desktop_error) + "\"}");
+                }
+            }
+        } else if (method == "POST" && path == "/api/desktop/hide") {
+            // Viewer only. No shutdown, sleep or guest key injection.
+            streamer.set_desktop_visible(false);
+            resp = http_response(200, "OK", "{\"ok\":true,\"visible\":false}");
         } else if (method == "POST" && path == "/api/vm/start") {
             ++foreground_requests;
             std::string start_err;
@@ -1570,10 +1596,12 @@ int main() {
                                      "{\"ok\":false,\"error\":\"" + json_escape_str(start_err) + "\"}");
             }
         } else if (method == "POST" && path == "/api/vm/sleep") {
+            streamer.set_desktop_visible(false);
             // Pause: no CPU use, apps open again in seconds.
             std::string e; bool ok = runtime.pause(e);
             resp = http_response(200, "OK", std::string("{\"ok\":") + (ok ? "true" : "false") + "}");
         } else if (method == "POST" && path == "/api/vm/stop") {
+            streamer.set_desktop_visible(false);
             // A real OS shutdown first: macOS's normal "quit apps" shutdown waits forever on an
             // unsaved-document dialog nobody can see, and then the runtime gets powered off.
             if (streamer.watching()) streamer.quick("sudo shutdown -h now", nullptr, 5000);
@@ -2098,13 +2126,13 @@ int main() {
             bool ok = streamer.debug_dump_frame(static_cast<uint32_t>(std::strtoul(body.c_str(), nullptr, 10)), out);
             resp = http_response(ok ? 200 : 404, ok ? "OK" : "Not Found", std::string("{\"ok\":") + (ok ? "true" : "false") + "}");
         } else if (method == "GET" && path == "/api/windows") {
-            auto wins = compositor.list_windows();
+            auto wins = streamer.desktop_visible() ? streamer.desktop_app_windows() : compositor.list_windows();
             std::ostringstream body;
             body << "[";
             for (size_t i = 0; i < wins.size(); ++i) {
                 body << "{\"id\":" << wins[i].window_id
                      << ",\"pid\":" << wins[i].pid
-                     << ",\"title\":\"" << wins[i].title << "\""
+                     << ",\"title\":\"" << json_escape_str(wins[i].title) << "\""
                      << ",\"width\":" << wins[i].width
                      << ",\"height\":" << wins[i].height
                      << ",\"frames\":" << wins[i].frames_presented << "}"

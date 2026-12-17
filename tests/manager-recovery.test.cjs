@@ -77,7 +77,7 @@ function dashboard(api) {
   const code = source("app");
   const state = {apps:[{id:"saved"}],lastJobSeen:0,running:new Set()};
   const timers = new Set();
-  const ctx = vm.createContext({state,api,renderStatus(){},renderApps(){},toast(){},AbortSignal,
+  const ctx = vm.createContext({state,api,renderStatus(){},renderApps(){},renderDesktopButton(){},desktopPending:false,desktopRevision:0,toast(){},AbortSignal,
     clearTimeout:fn=>timers.delete(fn),setTimeout:fn=>{timers.add(fn);return fn;}});
   function section(start,end) {
     const i=code.indexOf(start), j=code.indexOf(end,i);
@@ -169,4 +169,15 @@ test("static check: native removal delegates only to the stopped WSM runtime", (
   assert.match(block,/RtState::Off/);
   assert.match(block,/provisioner\.busy\(\)/);
   assert.match(block,/reims-ctl\.exe.*delete wsm-default --yes/);
+});
+test("an older status response cannot undo a desktop mode change",async()=>{
+  const pending=deferred();
+  const replies=[pending.promise,{vm_exists:true},[]];
+  const {ctx,state}=dashboard(async()=>replies.shift());
+  state.desktopOpen=true;
+  const request=ctx.refreshRuntime();
+  ctx.desktopRevision=1;
+  pending.resolve({state:"ready",desktop_visible:false,desktop_frame_ready:false});
+  await request;
+  assert.equal(state.desktopOpen,true);
 });

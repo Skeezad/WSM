@@ -90,5 +90,14 @@
   "How big Mac apps and their text appear. Auto matches Windows' display scaling.": "اندازهٔ نمایش برنامه‌های مک و متن آن‌ها. حالت خودکار از مقیاس نمایش ویندوز پیروی می‌کند.",
   ". WSM downloads macOS directly from Apple and never redistributes it.": "؛ WSM سیستم‌عامل macOS را مستقیماً از اپل دانلود می‌کند و بازتوزیع نمی‌کند.",
   "A macOS offline installer WSM downloaded before, on this PC or another one": "نصب‌کنندهٔ آفلاین macOS که قبلاً روی این رایانه یا رایانه‌ای دیگر با WSM دانلود شده است",
-  "A macOS runtime made by WSM before: moved from another PC or drive, or a backup": "محیط اجرای macOS ساخته‌شده با WSM، منتقل‌شده از رایانه یا درایوی دیگر یا نسخهٔ پشتیبان"
+  "A macOS runtime made by WSM before: moved from another PC or drive, or a backup": "محیط اجرای macOS ساخته‌شده با WSM، منتقل‌شده از رایانه یا درایوی دیگر یا نسخهٔ پشتیبان",
+  "Mac desktop": "دسکتاپ مک",
+  "Back to app windows": "بازگشت به پنجرهٔ برنامه‌ها",
+  "Please wait…": "کمی صبر کنید…",
+  "The Mac desktop is open. Closing its window returns to app windows.": "دسکتاپ مک باز است. با بستن پنجرهٔ آن به حالت برنامه‌های جداگانه برمی‌گردید.",
+  "Opening the Mac desktop… First startup may take a few minutes.": "در حال باز کردن دسکتاپ مک… اولین اجرا ممکن است چند دقیقه طول بکشد.",
+  "Could not change desktop mode. Try again.": "تغییر حالت دسکتاپ ناموفق بود. دوباره تلاش کنید.",
+  "Finish macOS setup before opening the desktop.": "پیش از باز کردن دسکتاپ، راه‌اندازی macOS را کامل کنید.",
+  "Set up macOS before opening the desktop.": "پیش از باز کردن دسکتاپ، macOS را نصب کنید.",
+  "The desktop viewer is unavailable. Restart WSM and try again.": "نمایشگر دسکتاپ در دسترس نیست. WSM را دوباره راه‌اندازی و تلاش کنید."
 }

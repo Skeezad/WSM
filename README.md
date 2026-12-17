@@ -4,7 +4,17 @@ Windows Subsystem for macOS · Local development edition by Skeezad
 
 Modified from the 0.2.8 source snapshot (24395b0). See [NOTICE](NOTICE) for attribution. This source tree contains no Apple installer. No builds have been released. WSM self-updates are disabled for local development.
 
-## Ribbon interface
+## Mac desktop
+
+Use **Mac desktop** in the launcher to open the full macOS display, including Finder, the Dock and the menu bar. The same installed macOS session is used. App windows are hidden on Windows while the desktop is open. **Back to app windows**, or closing the desktop viewer, restores the separate app windows without shutting down macOS.
+
+The desktop viewer has native minimize, maximize and close controls. Resize it freely. F11 or Alt+Enter toggles fullscreen, and Escape leaves fullscreen. Input follows the aspect-fitted image. The viewer keeps macOS active while open.
+
+Complete macOS setup first. Opening the desktop starts or resumes the existing runtime. The viewer uses the existing local VNC/framebuffer and QMP input paths, with no external VNC client or network exposure.
+
+Validation includes the native full-frame capture/presentation path using synthetic pixels, native controls, fullscreen, input mapping and launcher recovery tests. A real macOS desktop session has not yet been validated on this machine.
+
+## Studio interface
 
 Use Ctrl+K to search library tiles. Switch between grid and list using the icon above the library. Running filters the library by open app windows. The System Apps shortcut opens the full system folder. The source icon and Windows variants live in assets/brand.
 

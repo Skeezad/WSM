@@ -938,10 +938,13 @@ async function refreshRuntime() {
   if (runtimePending) return;
   runtimePending = true;
   try {
+    const desktopRevisionAtRequest = desktopRevision;
+    const desktopPendingAtRequest = desktopPending;
     const opts = { signal: AbortSignal.timeout(15000) };
     const [vm, setup, wins] = await Promise.all([api("/api/vm/status", opts), api("/api/provision/status", opts), api("/api/windows", opts)]);
     if (!vm?.state || !Array.isArray(wins) || typeof setup?.vm_exists !== "boolean") throw Error("Incomplete runtime status");
     state.runtime = setup && setup.vm_exists === false ? "not_installed" : vm.state;
+    if (!desktopPending && !desktopPendingAtRequest && desktopRevision === desktopRevisionAtRequest) { state.desktopOpen = vm.desktop_visible === true; state.desktopFrame = vm.desktop_frame_ready === true; }
     state.setup = setup;
     state.running = new Set(Array.isArray(wins) ? wins.map((w) => w.title) : []);
     if (vm.ram_mb) {
@@ -958,6 +961,7 @@ async function refreshRuntime() {
   } finally { runtimePending = false; }
   renderStatus();
   renderApps();
+  renderDesktopButton();
 }
 
 // The runtime's disk speed matters more than anything else. Say so once if it's a hard disk.
@@ -1119,6 +1123,44 @@ addEventListener("focus", syncMotion); addEventListener("blur", syncMotion);
 document.addEventListener("visibilitychange", syncMotion);
 setInterval(syncMotion, 2000);   // animations that started since (a new state, a new tile)
 syncMotion();
+
+// Full desktop and separate app windows share the same running macOS session.
+let desktopPending = false;
+let desktopRevision = 0;
+function renderDesktopButton() {
+  const button = $("open-desktop");
+  button.disabled = desktopPending || !!state.setup?.running;
+  button.setAttribute("aria-pressed", String(!!state.desktopOpen));
+  $("desktop-button-label").textContent = desktopPending ? "Please wait…" :
+    state.desktopOpen ? "Back to app windows" : "Mac desktop";
+  const hint = $("desktop-hint");
+  hint.hidden = !state.desktopOpen;
+  hint.textContent = state.desktopFrame ?
+    "The Mac desktop is open. Closing its window returns to app windows." :
+    "Opening the Mac desktop… First startup may take a few minutes.";
+}
+async function toggleDesktop() {
+  if (desktopPending) return;
+  if (state.runtime === "not_installed") { location.href = "/setup"; return; }
+  const showing = !state.desktopOpen;
+  ++desktopRevision;
+  desktopPending = true;
+  renderDesktopButton();
+  try {
+    const result = await api(showing ? "/api/desktop/show" : "/api/desktop/hide",
+      {method:"POST", signal:AbortSignal.timeout(60000)});
+    if (result.ok !== true) throw new Error(result.error || "Could not change desktop mode. Try again.");
+    state.desktopOpen = result.visible === true;
+    state.desktopFrame = false;
+  } catch (error) {
+    toast(error.message || "Could not change desktop mode. Try again.", "bad");
+  } finally {
+    desktopPending = false;
+    renderDesktopButton();
+    refreshRuntime();
+  }
+}
+$("open-desktop").onclick = toggleDesktop;
 
 // Library navigation. Filtering leaves the keyed tiles in place during status refreshes.
 function filterLibrary() {

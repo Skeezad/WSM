@@ -737,9 +737,50 @@ bool WindowStreamer::debug_dump_frame(uint32_t wid, const std::string& path) {
     return static_cast<bool>(o);
 }
 
+
+bool WindowStreamer::set_desktop_visible(bool visible) {
+    if (visible && !compositor_.is_running()) return false;
+    release_held_input(true);
+    std::lock_guard<std::mutex> lock(mu_);
+    if (desktop_visible_.exchange(visible) == visible) return true;
+    desktop_frame_ready_.store(false);
+    focused_host_id_.store(0);
+    guest_order_sig_.clear();
+    if (visible) {
+        for (auto& [wid, g] : wins_) {
+            compositor_.destroy_window(kIdBase | wid);
+            g.created = false;
+        }
+    } else {
+        compositor_.destroy_window(kDesktopId);
+        desktop_created_ = false;
+        for (auto& [wid, g] : wins_) {
+            if (wid != kMenuBarWid) sync_host_window(g);
+        }
+    }
+    last_activity_ms_.store(now_ms());
+    cap_kick_.store(true);
+    cap_cv_.notify_one();
+    return true;
+}
+
+
+std::vector<compositor::WindowSummary> WindowStreamer::desktop_app_windows() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    std::vector<compositor::WindowSummary> result;
+    for (const auto& [wid, g] : wins_) {
+        if (wid == kMenuBarWid || !app_layer(g.layer) || g.toolbar_popup) continue;
+        compositor::WindowSummary window{};
+        window.window_id = kIdBase | wid; window.pid = g.pid;
+        window.title = g.owner; window.width = g.w; window.height = g.h;
+        result.push_back(std::move(window));
+    }
+    return result;
+}
+
 size_t WindowStreamer::window_count() const {
     std::lock_guard<std::mutex> lk(mu_);
-    return wins_.size() - wins_.count(kMenuBarWid);   // WSM's menu bar strip is no app window
+    return wins_.size() - wins_.count(kMenuBarWid) + (desktop_visible_.load() ? 1 : 0);   // WSM's menu bar strip is no app window
 }
 
 void WindowStreamer::watch_loop() {
@@ -1149,7 +1190,7 @@ void WindowStreamer::apply_window_list(const std::string& list) {
         }
     }
     if (!disconnected) restack_host_windows();
-    if (!disconnected) leave_native_fullscreen();
+    if (!disconnected && !desktop_visible_.load()) leave_native_fullscreen();
 }
 
 // macOS put another app in front by itself (an app opening a window, one quitting, a Dock or
@@ -1159,6 +1200,7 @@ void WindowStreamer::apply_window_list(const std::string& list) {
 // the user made on Windows is still reaching macOS, and not within one app: there Windows' own
 // order stands (the window the user picked).
 void WindowStreamer::restack_host_windows() {
+    if (desktop_visible_.load()) return;
     std::vector<std::pair<int, uint32_t>> order;
     for (const auto& [wid, g] : wins_)
         if (wid != kMenuBarWid && app_layer(g.layer) && !g.menubar_child && g.created && g.missing == 0)
@@ -1177,6 +1219,7 @@ void WindowStreamer::restack_host_windows() {
 
 // Caller holds mu_.
 void WindowStreamer::sync_host_window(GuestWin& g) {
+    if (desktop_visible_.load()) return;
     if (g.wid == kMenuBarWid || g.menubar_child) {
         proto::WindowDescriptor d{};
         d.window_id = kIdBase | g.wid;
@@ -1240,6 +1283,13 @@ void WindowStreamer::sync_host_window(GuestWin& g) {
 bool WindowStreamer::lookup(uint64_t host_id, GuestWin& out) const {
     if ((host_id & kIdBase) == 0) return false;
     std::lock_guard<std::mutex> lk(mu_);
+    if (host_id == kDesktopId) {
+        if (!desktop_visible_.load()) return false;
+        out = GuestWin{};
+        out.wid = kDesktopWid; out.layer = -1;
+        out.w = screen_w_; out.h = screen_h_;
+        return true;
+    }
     auto it = wins_.find(static_cast<uint32_t>(host_id & 0xFFFFFFFFu));
     if (it == wins_.end()) return false;
     out = it->second;
@@ -1477,7 +1527,7 @@ void WindowStreamer::capture_loop() {
             for (auto it = frames_by_win_.begin(); it != frames_by_win_.end();)
                 it = alive(it->first) ? std::next(it) : frames_by_win_.erase(it);
         }
-        if (list.empty()) {
+        if (list.empty() && !desktop_visible_.load()) {
             std::unique_lock<std::mutex> lk(cap_mu_);
             cap_cv_.wait_for(lk, std::chrono::milliseconds(150));
             continue;
@@ -1537,6 +1587,47 @@ void WindowStreamer::capture_loop() {
         { std::lock_guard<std::mutex> lk(mu_); sw = screen_w_; sh = screen_h_; }
         double sx = static_cast<double>(fw) / sw, sy = static_cast<double>(fh) / sh;
         compositor_.set_frame_density(static_cast<float>(sx));
+        if (desktop_visible_.load()) {
+            if (vnc && desktop_frame_ready_.load() && (dx1 <= dx0 || dy1 <= dy0)) {
+                if (fb_lock.owns_lock()) fb_lock.unlock();
+                std::unique_lock<std::mutex> wait(cap_mu_);
+                cap_cv_.wait_for(wait, std::chrono::milliseconds(100), [&] { return cap_kick_.exchange(false) || !running_.load(); });
+                continue;
+            }
+            // Present the uncropped framebuffer, including Dock, menu bar and Finder.
+            // VNC pixels are BGRX; screenshots are RGB. DirectComposition needs opaque BGRA.
+            crop.resize(static_cast<size_t>(fw) * fh * 4);
+            for (size_t i = 0, n = static_cast<size_t>(fw) * fh; i < n; ++i) {
+                crop[i*4]   = src[i*bpp + (bpp == 3 ? 2 : 0)];
+                crop[i*4+1] = src[i*bpp+1];
+                crop[i*4+2] = src[i*bpp + (bpp == 3 ? 0 : 2)];
+                crop[i*4+3] = 255;
+            }
+            {
+                std::lock_guard<std::mutex> lock(mu_);
+                if (desktop_visible_.load()) {
+                    if (!desktop_created_ || desktop_screen_w_ != sw || desktop_screen_h_ != sh) {
+                        proto::WindowDescriptor d{};
+                        d.window_id = kDesktopId;
+                        d.bounds = {0, 0, sw, sh};
+                        d.visible = 1;
+                        d.style_flags = compositor::kDesktopWindowStyle;
+                        desktop_created_ = compositor_.create_or_update_window(d, "macOS Desktop - Windows Subsystem for macOS");
+                        desktop_screen_w_ = sw; desktop_screen_h_ = sh;
+                    }
+                }
+            }
+            // Compositor layout calls back into the streamer. Never hold mu_ while presenting.
+            if (desktop_visible_.load() && compositor_.present_bgra_frame(kDesktopId, fw, fh, fw*4, crop.data())) {
+                std::lock_guard<std::mutex> lock(mu_);
+                if (desktop_visible_.load()) desktop_frame_ready_.store(true);
+                frames_.fetch_add(1);
+            }
+            if (fb_lock.owns_lock()) fb_lock.unlock();
+            std::unique_lock<std::mutex> wait(cap_mu_);
+            cap_cv_.wait_for(wait, std::chrono::milliseconds(33), [&] { return cap_kick_.exchange(false) || !running_.load(); });
+            continue;
+        }
         if (dy0 < static_cast<int>(48 * sy) && fw > 200 && fh > 100) {
             // The runtime's menu bar: its height (rows the colour of its top row), and the
             // app's menus between the Apple logo and the first long gap (the status icons are
@@ -2014,7 +2105,7 @@ bool WindowStreamer::on_key(const proto::InputKeyEvent& ev) {
         else held_keys_.erase(q);
     }
     if (q == "meta_l" || q == "meta_r") command_down_.store(ev.pressed != 0);
-    if (ev.pressed && command_down_.load() && (q == "w" || q == "q")) {
+    if (!desktop_visible_.load() && ev.pressed && command_down_.load() && (q == "w" || q == "q")) {
         // Command+W / Command+Q: the frontmost app (top normal window) is being closed.
         std::lock_guard<std::mutex> lk(mu_);
         const GuestWin* top = nullptr;
@@ -2138,6 +2229,7 @@ void WindowStreamer::dump_loop() {
 }
 
 void WindowStreamer::fit_offscreen_windows() {
+    if (desktop_visible_.load()) return;
     struct Fit { uint32_t wid, pid; int x, y, w, h, z; };
     std::vector<Fit> todo;
     std::vector<FocusBounds> all;
@@ -2188,6 +2280,7 @@ void WindowStreamer::menubar_loop() {
     int64_t edge_since = 0, edge_last = 0;   // pointer resting against the top edge (no room above the window)
     while (running_.load()) {
         Sleep(40);
+        if (desktop_visible_.load()) continue;
         if (now_ms() - last_fit > 1000) { last_fit = now_ms(); fit_offscreen_windows(); }
         const uint64_t fid = focused_host_id_.load();
         const float k = compositor_.ui_scale();
@@ -2308,6 +2401,11 @@ void WindowStreamer::on_resize_drag(uint64_t window_id, int phase, int edge, int
 }
 
 bool WindowStreamer::on_window_action(const proto::WindowActionEvent& ev) {
+    if (ev.window_id == kDesktopId) {
+        if (ev.action == static_cast<uint32_t>(proto::WindowActionKind::Close)) set_desktop_visible(false);
+        else if (ev.action == static_cast<uint32_t>(proto::WindowActionKind::Focus)) release_held_input(false);
+        return true;
+    }
     GuestWin g;
     if (!lookup(ev.window_id, g)) return (ev.window_id & kIdBase) != 0;
     if (ev.action == static_cast<uint32_t>(proto::WindowActionKind::Focus)) {
@@ -2564,6 +2662,7 @@ void WindowStreamer::drag_place(const Place& p) {
 
 // Caller holds mu_.
 void WindowStreamer::leave_native_fullscreen() {
+    if (desktop_visible_.load()) return;
     // Per app: macOS shows a second full-screen window during the transition, and a second
     // Control+Command+F would put the app straight back.
     for (auto it = native_fs_.begin(); it != native_fs_.end();)

@@ -11,6 +11,9 @@
 
 namespace wsm::compositor {
 
+// Native caption, aspect-fitted full desktop, guest coordinates retained for input.
+inline constexpr uint32_t kDesktopWindowStyle = 1u << 7;
+
 struct WindowSummary {
     uint64_t window_id = 0;
     uint32_t pid = 0;

@@ -31,11 +31,17 @@
     <div class="workspace">
       <section class="launch">
         <h1 id="lib-title">Mac apps<span class="period">.</span><span class="count" id="count" hidden></span></h1>
-        <button class="btn primary" id="add-app">
+        <div class="launch-actions">
+          <button class="btn desktop-button" id="open-desktop" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H3z M8 21h8M12 17v4"/></svg>
+            <span id="desktop-button-label">Mac desktop</span>
+          </button>
+          <button class="btn primary" id="add-app">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
           Install app
-        </button>
+        </button></div>
       </section>
+      <p class="desktop-hint" id="desktop-hint" role="status" hidden></p>
       <div class="tools">
         <label class="find"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6"/></svg><input type="search" id="app-query" placeholder="Search apps" aria-label="Search apps" autocomplete="off"><kbd>Ctrl K</kbd></label>
         <button class="icon-btn" id="layout" aria-label="List view" title="List view" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h.2M4 12h.2M4 19h.2M9 5h11M9 12h11M9 19h11"/></svg></button>

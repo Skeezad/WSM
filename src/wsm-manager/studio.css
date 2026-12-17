@@ -306,3 +306,10 @@ html[dir=rtl] :is(input[type=password],input[type=number],kbd,.bridge,.product-n
 html[dir=rtl] .bridge {grid-column:2}
 html[dir=rtl] .foot .primary::after,html[dir=rtl] #manage-runtime svg {transform:scaleX(-1)}
 html[dir=rtl] select option::checkmark {margin-left:0;margin-inline-start:auto}
+
+.launch-actions {display:flex;align-items:center;gap:10px;flex-shrink:0}
+.desktop-button {display:flex;align-items:center;gap:9px;padding:13px 20px;background:#152b3c;color:var(--ink);border:1px solid #33586c}
+.desktop-button[aria-pressed=true] {border-color:var(--accent);color:var(--accent)}
+.desktop-hint {margin:-5px 0 16px;font-size:13px;color:var(--ink-2);line-height:1.6}
+@media(max-width:1050px) {.launch h1{font-size:clamp(30px,4vw,48px)}.desktop-button,#add-app{padding:11px 15px;font-size:14px}}
+@media(max-width:640px) {.launch{align-items:flex-start;gap:12px;flex-direction:column}.launch-actions{flex-wrap:wrap}}

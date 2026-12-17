@@ -71,6 +71,14 @@ public:
     void kick();
 
     bool watching() const noexcept { return watching_.load(); }
+    // Full-screen framebuffer in a native Windows viewer. Closing it returns to app mode.
+    bool set_desktop_visible(bool visible);
+    bool desktop_visible() const noexcept { return desktop_visible_.load(); }
+    std::vector<compositor::WindowSummary> desktop_app_windows() const;
+    bool desktop_frame_ready() const noexcept { return desktop_frame_ready_.load(); }
+    static constexpr uint32_t kDesktopWid = 0xFFFFFF02u;
+    static constexpr uint64_t kDesktopId = (1ull << 40) | kDesktopWid;
+
     bool desktop_ready() const noexcept { return watching_ && setup_detection_known_ && !setup_active_; }
     bool launching() const { std::lock_guard<std::mutex> lock(mu_); return !pending_launches_.empty(); }
     bool setup_active() const noexcept { return setup_active_.load(); }
@@ -88,6 +96,7 @@ public:
     bool vnc_live() const noexcept { return vnc_live_.load(); }
 
 private:
+    friend struct WindowStreamerTestAccess; // Native framebuffer integration tests, no guest required.
     // Window levels below the Dock's (20) are app windows: normal (0), floating panels (3),
     // modal panels (8, e.g. Xcode's component chooser, password sheets), utility (19). They get
     // native Windows behaviour. Menus (101), the status bar (25) and other system layers are
@@ -281,6 +290,9 @@ private:
     std::atomic<uint32_t> suppressed_buttons_{0};
     float wheel_remainder_ = 0; // host UI thread; retain precise touchpad deltas
     float hwheel_remainder_ = 0;  // the same for sideways scrolling
+    std::atomic<bool> desktop_visible_{false}, desktop_frame_ready_{false};
+    bool desktop_created_ = false; // guarded by mu_
+    int desktop_screen_w_ = 0, desktop_screen_h_ = 0;
     int screen_w_ = 1920, screen_h_ = 1080;               // runtime screen, points
 
     struct Frame { int w = 0, h = 0; std::vector<uint8_t> px; };
