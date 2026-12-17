@@ -6,7 +6,7 @@ keys = json.load(open(os.path.join(here, 'keys.json'), encoding='utf-8'))[:187]
 zh = json.load(open(os.path.join(here, 'zh.json'), encoding='utf-8'))
 langs = [('en', 'English'), ('zh-CN', '简体中文'), ('hr', 'Hrvatski'), ('de', 'Deutsch'), ('es', 'Español'),
          ('fr', 'Français'), ('it', 'Italiano'), ('pt-BR', 'Português (Brasil)'), ('pl', 'Polski'),
-         ('ru', 'Русский'), ('ja', '日本語'), ('ko', '한국어')]
+         ('ru', 'Русский'), ('ja', '日本語'), ('ko', '한국어'), ('fa', 'فارسی')]
 pats = zh['pats']
 tables = {'zh-CN': [zh['zh'][k] for k in keys]}
 dyns = {'zh-CN': zh['zhd']}
@@ -38,6 +38,7 @@ out.append('  const DYNAMIC = {')
 for code, _ in langs[1:]:
     out.append('    ' + dump(code) + ': ' + dump(dyns[code]) + ',')
 out.append('  };')
+out.append('  const EXTRA = ' + dump({'fa': json.load(open(os.path.join(here, 'fa-extra.json'), encoding='utf-8-sig'))}) + ';')
 out.append(open(os.path.join(here, 'engine.js'), encoding='utf-8').read().rstrip('\n'))
 out.append('})();')
 dest = sys.argv[1]

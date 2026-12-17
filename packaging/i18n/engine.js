@@ -5,6 +5,7 @@
     if (!maps[loc]) {
       const m = new Map();
       KEYS.forEach((k, i) => m.set(k.trim(), TABLES[loc][i].trim()));
+      Object.entries(EXTRA[loc] || {}).forEach(([key, value]) => m.set(key, value));
       maps[loc] = m;
     }
     return maps[loc];
@@ -18,6 +19,17 @@
     if (!body) return value;
     const m = tableOf(locale);
     if (m.has(body)) return leading + m.get(body) + trailing;
+    if (locale === "fa") {
+      const patterns = [
+        [/^About (.+) on (.+) during setup, about (.+) afterwards$/, "حدود $1 در $2 هنگام نصب و حدود $3 پس از آن"],
+        [/^Setup usually takes about (.+) minutes\.$/, "راه‌اندازی معمولاً حدود $1 دقیقه طول می‌کشد."],
+        [/^Setup usually takes about (.+) minutes\. Keep using your PC meanwhile; keep it plugged in and awake\.$/, "راه‌اندازی معمولاً حدود $1 دقیقه طول می‌کشد. رایانه را به برق متصل و روشن نگه دارید."],
+        [/^(≈ )?(\d+) h(?: (\d+) min)?$/, "$1$2 ساعت $3 دقیقه"],
+        [/^(≈ )?(\d+) min$/, "$1$2 دقیقه"]
+      ];
+      for (const [pattern, replacement] of patterns)
+        if (pattern.test(body)) return leading + body.replace(pattern, replacement) + trailing;
+    }
     for (let i = 0; i < PATTERNS.length; i++)
       if (PATTERNS[i].test(body)) return leading + body.replace(PATTERNS[i], DYNAMIC[locale][i]) + trailing;
     return value;
@@ -78,6 +90,7 @@
   function setLocale(value) {
     locale = supported.has(value) ? value : "en";
     document.documentElement.lang = locale;
+    document.documentElement.dir = locale === "fa" ? "rtl" : "ltr";
     try { localStorage.setItem("wsm.locale", locale); } catch {}
     fillPickers();
     if (document.body) walk(document.body);
@@ -105,9 +118,10 @@
   });
   const observer = new MutationObserver((records) => {
     for (const record of records) {
-      if (record.type === "characterData") localizeText(record.target);
+      if (record.type === "attributes") localizeElement(record.target);
+      else if (record.type === "characterData") localizeText(record.target);
       else for (const node of record.addedNodes) walk(node);
     }
   });
-  observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+  observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["title", "aria-label", "placeholder"] });
   setLocale(selectLocale());

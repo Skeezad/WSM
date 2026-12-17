@@ -290,3 +290,19 @@ kbd {border:1px solid var(--line);padding:3px 7px;border-radius:6px;font:12px va
 body select.btn,body select.btn:hover,body select.btn:active,body select.btn:open {
  transform:none;
 }
+/* Persian uses logical alignment, with native caption buttons kept on the right. */
+html[dir=rtl] #window-bar {direction:ltr}
+html[dir=rtl] .drag-zone {letter-spacing:.03em}
+html[dir=rtl] .pane h2,html[dir=rtl] .launch h1,html[dir=rtl] .page-hero h3 {letter-spacing:0;line-height:1.35}
+html[dir=rtl] .rows .tile {text-align:start}
+html[dir=rtl] .rows .tile-note {margin-left:0;margin-inline-start:auto}
+html[dir=rtl] #manage-runtime {margin-left:0;margin-inline-start:auto}
+html[dir=rtl] .settings-nav .nav-brand {margin:0;margin-inline-end:auto}
+html[dir=rtl] .dock .pill {margin:0;margin-inline-start:10px}
+html[dir=rtl] .count {margin-left:0;margin-inline-start:14px}
+html[dir=rtl] .pane[data-view=welcome] .lede {margin:0;margin-inline-end:10%}
+html[dir=rtl] .fact dd {unicode-bidi:plaintext}
+html[dir=rtl] :is(input[type=password],input[type=number],kbd,.bridge,.product-name) {direction:ltr}
+html[dir=rtl] .bridge {grid-column:2}
+html[dir=rtl] .foot .primary::after,html[dir=rtl] #manage-runtime svg {transform:scaleX(-1)}
+html[dir=rtl] select option::checkmark {margin-left:0;margin-inline-start:auto}
