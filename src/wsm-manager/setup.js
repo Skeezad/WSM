@@ -40,7 +40,7 @@ async function api(path, opts = {}) {
 const gb = (b) => (b / 1e9).toFixed(1).replace(/\.0$/, "") + " GB";
 const CHECK = `<svg viewBox="0 0 12 12"><path d="M2.5 6.5l2.2 2.2 4.8-5"/></svg>`;
 
-// Fills the line down the step list up to the current step.
+// Keep step indicators in sync with the current screen.
 function syncRail(step) {
   const list = document.getElementById("steps");
   const cur = steps.indexOf(step);
@@ -49,10 +49,6 @@ function syncRail(step) {
     li.classList.toggle("done", i < cur || step === "done");
     if (i === cur) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
   });
-  const items = list.querySelectorAll("li");
-  const target = items[Math.min(Math.max(cur, 0), items.length - 1)];
-  const fill = step === "done" ? list.offsetHeight - 44 : target.offsetTop + target.offsetHeight / 2 - 22;
-  list.style.setProperty("--fill", `${Math.max(0, fill)}px`);
 }
 
 async function go(step) {
@@ -74,23 +70,12 @@ function foot(...buttons) {
   pane.appendChild(f); return f;
 }
 
-const ICON = {
-  window: `<svg viewBox="0 0 20 20"><rect x="2.5" y="4" width="15" height="12" rx="2.5"/><path d="M2.5 7.5h15M5 5.8h.01M7 5.8h.01"/></svg>`,
-  start: `<svg viewBox="0 0 20 20"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.5"/><rect x="3" y="11" width="6" height="6" rx="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.5"/></svg>`,
-  moon: `<svg viewBox="0 0 20 20"><path d="M16 12.5A6.5 6.5 0 0 1 7.5 4a6.5 6.5 0 1 0 8.5 8.5z"/></svg>`,
-};
-
 const VIEWS = {
   welcome() {
     pane.innerHTML = `
-      <div class="poster" aria-hidden="true"><img class="wave" src="/ui/current.svg" alt="" draggable="false"><img class="poster-mark" src="/ui/wsm.png" alt=""></div>
-      <h2>Mac apps, at home on Windows</h2>
-      <p class="lede">WSM quietly adds a macOS runtime to this PC. Install a Mac app once and it opens like any Windows app.</p>
-      <div class="features">
-        <div class="feature"><div class="fi">${ICON.window}</div><b>Its own window</b><span>Each app on your desktop, never a Mac screen.</span></div>
-        <div class="feature"><div class="fi">${ICON.start}</div><b>Start and taskbar</b><span>Desktop icons, Start entries, pin to the taskbar.</span></div>
-        <div class="feature"><div class="fi">${ICON.moon}</div><b>Rests when idle</b><span>Sleeps when you're done, wakes in seconds.</span></div>
-      </div>`;
+      <div class="art"><img src="/ui/stack.png" alt="" draggable="false"></div>
+      <h2>Mac apps,<br>on Windows<span class="period">.</span></h2>
+      <p class="lede">Launch Mac apps from Start, switch between windows and share files with your PC. WSM takes care of macOS in the background.</p>`;
     foot(["Get started", () => go("runtime"), true]);
   },
 
@@ -138,10 +123,10 @@ const VIEWS = {
       </dl>
       <div id="drive-speed"></div>
       <p class="fine" id="storage-path"></p>
-      <button class="btn quiet" id="choose-storage" type="button">Choose storage location…</button>
+      <div class="storage-actions"><button class="btn quiet" id="choose-storage" type="button">Choose storage location…</button>
       ${e.storage_custom ? `<button class="btn quiet" id="default-storage" type="button">Use default location</button>` : ""}
       ${reuse ? "" : `<button class="btn quiet" id="choose-installer" type="button" title="A macOS offline installer WSM downloaded before, on this PC or another one">Use an installer I already have…</button>`}
-      <button class="btn quiet" id="open-existing" type="button" title="A macOS runtime made by WSM before: moved from another PC or drive, or a backup">Open an existing runtime…</button>
+      <button class="btn quiet" id="open-existing" type="button" title="A macOS runtime made by WSM before: moved from another PC or drive, or a backup">Open an existing runtime…</button></div>
       <p class="lede">${reuse ? "Setup usually takes about " + (e.minutes || 45) + " minutes." : "Allow extra time for installation after the download."} Keep using your PC meanwhile; keep it plugged in and awake.</p>
       <p class="fine">By selecting Install you agree to Apple's
         <a href="https://www.apple.com/legal/sla/" target="_blank" rel="noopener">macOS Software License Agreement</a>.

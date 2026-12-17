@@ -1140,6 +1140,14 @@ $("running-apps").onclick = () => chooseLibrary(true);
 $("system-link").onclick = openSystemApps;
 $("manage-runtime").onclick = () => { showSettingsPage("macos"); setSettings(true); };
 $("app-query").oninput = filterLibrary;
+$("app-query").addEventListener("keydown", event => {
+  if (event.isComposing || !["ArrowDown", "Enter"].includes(event.key)) return;
+  const first = $("shelf").querySelector("button.tile:not([hidden]):not(:disabled)");
+  if (!first) return;
+  event.preventDefault();
+  if (event.key === "Enter" && $("app-query").value.trim() && first.dataset.id) first.click();
+  else first.focus();
+});
 document.addEventListener("keydown", event => {
   if (event.ctrlKey && event.key.toLowerCase() === "k" && !$("system-apps").open &&
       !$("settings").classList.contains("open")) {
