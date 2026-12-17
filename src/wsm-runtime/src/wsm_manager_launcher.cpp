@@ -1,3 +1,4 @@
+// Modified by Skeezad: match the native caption to the WSM interface.
 // WsmManager.exe — True Native Win32 + Windows 11 DWM Dark/Mica + Embedded WebView2 Desktop Application
 // No external Edge browser window, no --app= flag, no browser chrome.
 // Automatically starts wsmd.exe in the background and hosts the WSM Manager interface inside a native HWND.
@@ -198,7 +199,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     // Enable Windows 11 Immersive Dark Titlebar & Mica Backdrop
     BOOL dark = TRUE;
     DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
-    const COLORREF caption = RGB(16, 18, 26), caption_text = RGB(243, 245, 251);
+    const COLORREF caption = RGB(11, 16, 27), caption_text = RGB(243, 245, 251);
     DwmSetWindowAttribute(hwnd, 35 /* DWMWA_CAPTION_COLOR */, &caption, sizeof(caption));
     DwmSetWindowAttribute(hwnd, 36 /* DWMWA_TEXT_COLOR */, &caption_text, sizeof(caption_text));
     DWORD backdrop = 2; /* DWMSBT_MAINWINDOW (Mica) */

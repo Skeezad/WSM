@@ -4,6 +4,10 @@ Windows Subsystem for macOS · Local development edition by Skeezad
 
 Modified from the 0.2.8 source snapshot (24395b0). See [NOTICE](NOTICE) for attribution. This source tree contains no Apple installer. No builds have been released. WSM self-updates are disabled for local development.
 
+## Ribbon interface
+
+Use Ctrl+K to search library tiles. Switch between grid and list using the icon above the library. Running filters the library by open app windows. The System Apps shortcut opens the full system folder. The source icon and Windows variants live in assets/brand.
+
 ## Setup review changes
 
 - Choose a connection speed to estimate transfer time before installing. The calculation uses decimal Mbps at constant throughput. Installation and network overhead take extra time.
@@ -16,7 +20,7 @@ Modified from the 0.2.8 source snapshot (24395b0). See [NOTICE](NOTICE) for attr
 - The library keeps the most recent valid list during outages. Slow status requests no longer compete with every timer tick.
 - Runtime removal requires a stopped VM and delegates cleanup to reims-ctl. It no longer stops unrelated QEMU processes or erases files after a failed command.
 
-Run the local tests with Node.js 22+ using `node --test tests/setup-review.test.cjs tests/manager-recovery.test.cjs`. They simulate service responses and DOM events and statically check the removal handler. Native Windows and macOS validation is still pending.
+Run the local tests with Node.js 22+ using `node --test tests/*.test.cjs`. They simulate service responses and DOM events and statically check the removal handler. Native Windows and macOS validation is still pending.
 
 ## How it works
 

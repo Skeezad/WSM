@@ -199,12 +199,13 @@ function renderApps() {
   // The shelf also contains the built-in app suggestions and Add app on a fresh install.
   $("empty").hidden = true;
   shelf.hidden = false;
-  $("count").hidden = state.apps.length === 0;
-  $("count").textContent = state.apps.length;
+
 
   // Keyed update: tiles stay put (no re-entrance animation) when only their state changes.
   const firstPaint = !shelf.dataset.painted; shelf.dataset.painted = "1";
   const libraryApps = state.apps.filter((app) => !SYSTEM_APP_IDS.has(app.id));
+  $("count").hidden = !libraryApps.length;
+  $("count").textContent = libraryApps.length;
   const keep = new Set(libraryApps.map((a) => a.id));
   shelf.querySelectorAll(".tile[data-id]").forEach((n) => { if (!keep.has(n.dataset.id)) n.remove(); });
   libraryApps.forEach((app, i) => {
@@ -257,6 +258,7 @@ function renderApps() {
     if (n.parentNode !== shelf || n.nextSibling !== anchor) shelf.insertBefore(n, anchor);
     anchor = n;
   }
+  filterLibrary();
 }
 
 function renderSystemApps(shelf) {
@@ -1077,3 +1079,56 @@ addEventListener("focus", syncMotion); addEventListener("blur", syncMotion);
 document.addEventListener("visibilitychange", syncMotion);
 setInterval(syncMotion, 2000);   // animations that started since (a new state, a new tile)
 syncMotion();
+
+// Library navigation. Filtering leaves the keyed tiles in place during status refreshes.
+function filterLibrary() {
+  const running = $("running-apps").getAttribute("aria-pressed") === "true";
+  const query = $("app-query").value.trim().toLocaleLowerCase();
+  let visible = 0, active = 0;
+  for (const tile of $("shelf").children) {
+    const open = tile.hasAttribute("data-running");
+    const name = tile.querySelector(".tile-name")?.textContent || "";
+    if (open) active++;
+    tile.hidden = (running && !open) || (query !== "" &&
+      (tile.classList.contains("add-tile") || !name.toLocaleLowerCase().includes(query)));
+    if (!tile.hidden) visible++;
+  }
+  $("running-count").textContent = active;
+  $("no-match").hidden = visible > 0;
+  if (!visible) $("no-match").textContent = query ? "No apps match your search." : "No apps are running.";
+}
+function chooseLibrary(running) {
+  $("all-apps").setAttribute("aria-pressed", String(!running));
+  $("running-apps").setAttribute("aria-pressed", String(running));
+  $("shelf-heading").textContent = running ? "Running" : "All apps";
+  $("app-query").value = "";
+  $("shelf").scrollTop = 0;
+  filterLibrary();
+}
+$("all-apps").onclick = () => chooseLibrary(false);
+$("running-apps").onclick = () => chooseLibrary(true);
+$("system-link").onclick = () => $("system-apps").showModal();
+$("manage-runtime").onclick = () => { showSettingsPage("macos"); setSettings(true); };
+$("app-query").oninput = filterLibrary;
+document.addEventListener("keydown", event => {
+  if (event.ctrlKey && event.key.toLowerCase() === "k" && !$("system-apps").open &&
+      !$("settings").classList.contains("open")) {
+    event.preventDefault();
+    $("app-query").focus();
+    $("app-query").select();
+  }
+});
+function setListMode(list) {
+  $("shelf").classList.toggle("rows", list);
+  const control = $("layout");
+  control.setAttribute("aria-pressed", String(list));
+  control.title = list ? "Grid view" : "List view";
+  control.setAttribute("aria-label",control.title);
+  control.querySelector("path").setAttribute("d", list ? "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z" : "M4 5h.2M4 12h.2M4 19h.2M9 5h11M9 12h11M9 19h11");
+}
+$("layout").onclick = () => {
+  const list = !$("shelf").classList.contains("rows");
+  setListMode(list);
+  try { localStorage.setItem("wsm.layout", list ? "list" : "grid"); } catch {}
+};
+try { setListMode(localStorage.getItem("wsm.layout") === "list"); } catch {}

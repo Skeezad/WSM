@@ -63,6 +63,8 @@ async function go(step) {
   }
   pane.classList.remove("out");
   S.step = step;
+  pane.dataset.view = step;
+  pane.scrollTop = 0;
   syncRail(step);
   await VIEWS[step]();
   pane.classList.remove("in"); void pane.offsetWidth; pane.classList.add("in");
@@ -87,12 +89,7 @@ const ICON = {
 const VIEWS = {
   welcome() {
     pane.innerHTML = `
-      <div class="hero" aria-hidden="true">
-        <span class="glow"></span>
-        <span class="orbit"><i></i></span>
-        <span class="orbit two"><i></i></span>
-        <img src="/ui/wsm.png" alt="" />
-      </div>
+      <div class="poster" aria-hidden="true"><img class="wave" src="/ui/current.svg" alt="" draggable="false"><img class="poster-mark" src="/ui/wsm.png" alt=""></div>
       <h2>Mac apps, at home on Windows</h2>
       <p class="lede">WSM quietly adds a macOS runtime to this PC. Install a Mac app once and it opens like any Windows app.</p>
       <div class="features">
