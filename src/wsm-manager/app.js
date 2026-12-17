@@ -261,6 +261,12 @@ function renderApps() {
   filterLibrary();
 }
 
+function openSystemApps() {
+  $("system-apps").showModal();
+  renderSystemApps($("shelf"));
+  $("system-apps").querySelector("button").focus();
+}
+
 function renderSystemApps(shelf) {
   let folder = shelf.querySelector(".system-folder");
   if (!folder) {
@@ -284,10 +290,11 @@ function renderSystemApps(shelf) {
       mini.dataset.id = app.id; mini.append(img, fallback);
       folder.querySelector(".folder-preview").appendChild(mini);
     }
-    folder.onclick = () => $("system-apps").showModal();
+    folder.onclick = openSystemApps;
     attachTilt(folder);
     shelf.appendChild(folder);
   }
+  if (!$("system-apps").open && !$("system-apps-grid").children.length) return;
   for (const app of SYSTEM_APPS) {
     const registered = state.apps.find((entry) => entry.id === app.id);
     const visible = registered || { ...app, builtin: true };
@@ -505,7 +512,12 @@ function setSettings(open) {
   $("settings").setAttribute("aria-hidden", String(!open));
   $("scrim").hidden = !open;
   requestAnimationFrame(() => $("scrim").classList.toggle("show", open));
-  if (open) { $("close-settings").focus(); refreshAutoStart(); refreshUsbDevices(); refreshResources().then(refreshDisplay); refreshGraphics(); refreshUpdate(); refreshIdleShutdown(); refreshStartMenuFolder(); refreshUiScale(); }
+  $("library").inert = open;
+  $("settings").inert = !open;
+  if (open) {
+    $("close-settings").focus();
+    loadSettingsPage(document.querySelector(".nav-item.on").dataset.page);
+  }
   else {
     $("runtime-password").value = ""; $("runtime-password").type = "password";
     $("show-runtime-password").textContent = "Show";
@@ -514,7 +526,25 @@ function setSettings(open) {
   }
 }
 // Settings shows one section at a time, picked on the left.
+function loadSettingsPage(name) {
+  clearTimeout(updatePoll);
+  switch (name) {
+    case "general":
+      refreshAutoStart();
+      refreshIdleShutdown();
+      refreshStartMenuFolder();
+      refreshUiScale();
+      break;
+    case "performance":
+      refreshResources().then(refreshDisplay);
+      refreshGraphics();
+      break;
+    case "devices": refreshUsbDevices(); break;
+    case "updates": refreshUpdate(); break;
+  }
+}
 function showSettingsPage(name) {
+  if ($("settings").classList.contains("open")) loadSettingsPage(name);
   document.querySelectorAll(".settings-nav .nav-item").forEach((b) => {
     const on = b.dataset.page === name;
     b.classList.toggle("on", on);
@@ -1107,7 +1137,7 @@ function chooseLibrary(running) {
 }
 $("all-apps").onclick = () => chooseLibrary(false);
 $("running-apps").onclick = () => chooseLibrary(true);
-$("system-link").onclick = () => $("system-apps").showModal();
+$("system-link").onclick = openSystemApps;
 $("manage-runtime").onclick = () => { showSettingsPage("macos"); setSettings(true); };
 $("app-query").oninput = filterLibrary;
 document.addEventListener("keydown", event => {

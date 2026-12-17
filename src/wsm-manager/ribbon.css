@@ -161,3 +161,138 @@ select option {background:#141f30;color:var(--ink)}
   .pane[data-view=review] .fact {padding:9px 13px}
   .pane[data-view=review] .foot {margin-top:12px}
 }
+
+/* Integrated WebView2 chrome */
+.framed { --bar-height: 38px }
+#window-bar {
+  display:flex;
+  align-items:stretch;
+  height:var(--bar-height);
+  background:#0b101b;
+  border-bottom:1px solid #ffffff0d;
+  position:relative;
+  z-index:1000;
+}
+.drag-zone {
+  app-region:drag;
+  -webkit-app-region:drag;
+  display:flex;
+  align-items:center;
+  gap:10px;
+  padding-left:19px;
+  flex:1;
+  font:650 12px var(--display);
+  letter-spacing:.12em;
+  color:#c6d4e9;
+}
+.drag-zone img { width:25px; pointer-events:none }
+#window-bar button {
+  width:47px;
+  border:0;
+  background:transparent;
+  color:#b6c6df;
+  display:grid;
+  place-items:center;
+  transition:background-color .1s;
+}
+#window-bar button:hover {background:#22314a;color:white}
+#window-bar button[data-window="close"]:hover {background:#c63451}
+#window-bar svg {width:14px;height:14px;stroke-width:1.35}
+.framed :is(.well,.wizard,.scrim,.drop) {top:var(--bar-height)}
+.framed .settings {top:calc(var(--bar-height) + 8px)}
+.framed .word {display:none}
+.framed .rail h1 {margin-top:0;font-size:20px}
+.framed .side,.framed .rail {padding-top:22px}
+
+/* Use the browser's keyboard, focus and value handling with a themed picker. */
+@supports (appearance:base-select) {
+  body select, body select::picker(select) {appearance:base-select}
+  body :is(.settings,.rail-foot,.side-bottom,.pane) select,
+  body #ui-scale-select, body #mbps {
+    appearance:base-select;
+    display:inline-flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:12px;
+    background:#101e31;
+    color:#e0eafa;
+    border:1px solid #334661;
+    padding:9px 12px;
+    border-radius:11px;
+    font:500 13px/1.35 var(--text);
+    transition:border-color .12s,background .12s;
+  }
+  body select::picker-icon {
+    content:"";
+    width:7px;
+    height:7px;
+    margin:-3px 3px 0 4px;
+    border:solid #83e9de;
+    border-width:0 1.6px 1.6px 0;
+    transform:rotate(45deg);
+    transition:transform .12s;
+  }
+  body select:open::picker-icon {transform:translateY(3px) rotate(225deg)}
+  body select:is(:hover,:open):enabled {border-color:#4bc6c1;background-color:#162b40}
+  body select::picker(select) {
+    background:#101b2c;
+    color:#e2ecfe;
+    border:1px solid #395169;
+    box-shadow:0 14px 36px #0007;
+    border-radius:15px;
+    padding:5px;
+    margin-block:5px;
+    min-width:max(150px,anchor-size(width));
+    max-height:min(340px,65vh);
+    scrollbar-width:thin;
+    scrollbar-color:#415876 transparent;
+  }
+  body select option {
+    display:flex;
+    align-items:center;
+    gap:16px;
+    padding:9px 11px;
+    border-radius:9px;
+    color:#cad7ec;
+    background:transparent;
+    font:500 13px/1.4 var(--text);
+    cursor:pointer;
+  }
+  body select option::checkmark {order:1;margin-left:auto;color:#6df6da}
+  body select option:checked {background:#143b42;color:#8effeb}
+  body select option:is(:hover,:focus-visible) {background:#263953;outline:none}
+  body select option:disabled {opacity:.5}
+}
+
+/* Keep navigation composited and limit paint to the active section. */
+.settings {backdrop-filter:none;transform:translateX(104%);transition:transform .16s ease-out;visibility:hidden}
+.settings.open {transform:translateX(0);visibility:visible}
+.scrim,.system-apps-dialog::backdrop {backdrop-filter:none;background:#030811b8}
+.pane.glass-pane,.pane.in>*,.page:not([hidden]),.page-hero {animation:none}
+@keyframes reveal-section {from {opacity:.74;transform:translateY(3px)}}
+@media (prefers-reduced-motion:no-preference) {
+  .page:not([hidden]),.pane.in>h2 {animation:reveal-section .12s ease-out}
+}
+.settings-main {background:radial-gradient(ellipse at 82% 0,#152841,transparent 58%),#0c1320}
+.settings .settings-head {padding:24px 24px 14px}
+.settings .page-hero h3 {letter-spacing:-.03em}
+.settings .group-card {background:#131e30;border-radius:17px;border-color:#263750}
+.settings .row {padding:17px 19px}
+.settings .row-sub {line-height:1.5;color:#a2b3cc}
+.settings .nav-item {min-height:44px;border-radius:11px}
+.settings .nav-item.on {background:linear-gradient(95deg,#134044,#142a39);box-shadow:inset 2px 0 var(--accent)}
+.settings .nav-item.on .nav-ico {box-shadow:none}
+.settings .switch[aria-pressed=true] {background:#49d9c4}
+.settings .switch[aria-pressed=true]::after {background:#0b2831}
+.settings .status-card {border:1px solid #355069;background:linear-gradient(118deg,#113943,#162649)}
+.side-link[aria-pressed=true],.steps li[aria-current=step] {background:linear-gradient(110deg,#133f44,#142739);box-shadow:inset 2px 0 #57e1d3}
+.poster .poster-mark {filter:drop-shadow(0 6px 13px #001532aa)}
+.pane .poster .poster-mark {height:clamp(110px,21vh,210px);max-height:100%}
+.poster::before {content:"";position:absolute;inset:0;background:radial-gradient(ellipse at center,#0915319e,transparent 64%);z-index:-1}
+@media(max-height:630px) {
+  .pane.glass-pane {padding-block:16px}
+  .pane .poster {height:19vh;min-height:94px;margin-bottom:16px}
+  .pane .lede {margin-bottom:14px}
+  .pane .foot {margin-top:10px}
+  .settings .row {padding:12px 15px}
+}

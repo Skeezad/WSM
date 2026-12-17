@@ -128,8 +128,25 @@ void ensure_wsmd_running() {
     }
 }
 
+bool custom_frame = false;
+
+void report_window_state(HWND hwnd) {
+    g_webview->PostWebMessageAsString(IsZoomed(hwnd) ? L"window:maximized" : L"window:normal");
+}
+
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
+        case WM_NCCALCSIZE:
+            if (custom_frame && wParam) {
+                auto& area = reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam)->rgrc[0];
+                const LONG top = area.top;
+                DefWindowProcW(hwnd, msg, wParam, lParam);
+                const auto dpi = GetDpiForWindow(hwnd);
+                area.top = top + GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi)
+                               + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                return 0;
+            }
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
         case kPasswordResult: {
             auto* result = reinterpret_cast<PasswordResult*>(lParam);
             g_password_busy = false;
@@ -141,6 +158,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 RECT bounds{};
                 GetClientRect(hwnd, &bounds);
                 g_controller->put_Bounds(bounds);
+                if (custom_frame && wParam != SIZE_MINIMIZED) report_window_state(hwnd);
             }
             return 0;
         case WM_SETFOCUS:
@@ -230,6 +248,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
                                 settings->put_AreDevToolsEnabled(FALSE);
                                 settings->put_IsStatusBarEnabled(FALSE);
                                 settings->put_IsZoomControlEnabled(FALSE);
+                                ComPtr<ICoreWebView2Settings9> regions;
+                                if (SUCCEEDED(settings.As(&regions)))
+                                    regions->put_IsNonClientRegionSupportEnabled(TRUE);
                             }
 
                             RECT bounds{};
@@ -254,8 +275,24 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
                                         const std::wstring allowed = L"http://127.0.0.1:17421/";
                                         const bool trusted = source == allowed || source.rfind(allowed + L"#", 0) == 0;
                                         LPWSTR raw_message = nullptr;
-                                        if (trusted && SUCCEEDED(args->TryGetWebMessageAsString(&raw_message)) && raw_message) {
+                                        if ((trusted || source == allowed + L"setup") &&
+                                            SUCCEEDED(args->TryGetWebMessageAsString(&raw_message)) && raw_message) {
                                             std::wstring message(raw_message); CoTaskMemFree(raw_message);
+                                            if (message == L"window:ready") {
+                                                custom_frame = true;
+                                                SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                                                    SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                                                report_window_state(hwnd);
+                                                return S_OK;
+                                            }
+                                            if (message == L"window:close" || message == L"window:minimize" || message == L"window:toggle") {
+                                                const WPARAM action = message == L"window:close" ? SC_CLOSE :
+                                                    message == L"window:minimize" ? SC_MINIMIZE :
+                                                    IsZoomed(hwnd) ? SC_RESTORE : SC_MAXIMIZE;
+                                                PostMessageW(hwnd, WM_SYSCOMMAND, action, 0);
+                                                return S_OK;
+                                            }
+                                            if (!trusted) return S_OK;
                                             if (message == L"runtime-password:capabilities") {
                                                 send_password_result(L"capabilities", true, "");
                                                 return S_OK;

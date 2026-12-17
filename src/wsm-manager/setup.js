@@ -55,19 +55,13 @@ function syncRail(step) {
   list.style.setProperty("--fill", `${Math.max(0, fill)}px`);
 }
 
-// Steps slide out to the left and the next slides in from the right.
 async function go(step) {
-  if (pane.children.length && !reduceMotion) {
-    pane.classList.remove("in"); pane.classList.add("out");
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  pane.classList.remove("out");
   S.step = step;
   pane.dataset.view = step;
   pane.scrollTop = 0;
   syncRail(step);
   await VIEWS[step]();
-  pane.classList.remove("in"); void pane.offsetWidth; pane.classList.add("in");
+  pane.classList.add("in");
   const h = pane.querySelector("h2"); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
 }
 
@@ -115,6 +109,7 @@ const VIEWS = {
   },
 
   async review() {
+    pane.innerHTML = '<h2>Checking this PC…</h2>';
     const e = await api("/api/setup/plan");
     if (!validPlan(e)) {
       pane.innerHTML = '<h2>Setup check unavailable</h2><p class="lede" role="alert">WSM could not verify download size, storage and virtualization. Check that the WSM service is running and try again.</p>';
