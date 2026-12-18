@@ -181,3 +181,22 @@ test("an older status response cannot undo a desktop mode change",async()=>{
   await request;
   assert.equal(state.desktopOpen,true);
 });
+test("an error screen follows an installation resumed by another window without another POST",async()=>{
+ const h=setup();
+ h.routes.push({state:"failed",error:"Terminal unavailable"},{state:"copying",percent:50,title:"Copying the installer"});
+ await h.run("poll()");
+ const recoveryFoot=h.elements.pane.children.at(-1);
+ assert.equal(h.timers.length,1);
+ await h.timers.shift()();
+ assert.equal(recoveryFoot.removed,true);
+ assert.equal(h.elements.eta.textContent,"Copying the installer");
+ assert.ok(h.calls.every(path=>path.endsWith("/progress")));
+});
+test("polling a stable setup error keeps one set of retry controls",async()=>{
+ const h=setup();
+ h.routes.push({state:"failed",error:"stopped"},{state:"failed",error:"stopped"});
+ await h.run("poll()");
+ const count=h.elements.pane.children.length;
+ await h.timers.shift()();
+ assert.equal(h.elements.pane.children.length,count);
+});

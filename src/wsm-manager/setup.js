@@ -53,6 +53,7 @@ function syncRail(step) {
 
 async function go(step) {
   S.step = step;
+  S.failureFoot = null; S.failureBox = null; S.failureError = "";
   pane.dataset.view = step;
   pane.scrollTop = 0;
   syncRail(step);
@@ -332,12 +333,24 @@ async function poll() {
     foot(["Review settings", () => go("review"), true]);
     return;
   }
+  if (s.state !== "failed" && S.failureFoot) {
+    S.failureFoot.remove(); S.failureFoot = null; S.failureBox = null; S.failureError = "";
+    err.innerHTML = "";
+  }
   if (s.state === "failed") {
+    if (!S.failureFoot) {
     err.innerHTML = "";
     const box = document.createElement("div"); box.className = "err"; box.textContent = s.error || "Setup stopped.";
     err.appendChild(box);
-    foot(["Try again", () => startInstall(box), true],
+    S.failureBox = box; S.failureError = s.error || "Setup stopped.";
+    S.failureFoot = foot(["Try again", () => startInstall(box), true],
                    ["Save diagnostic report", async () => { const r = await api("/api/diagnostics/export", { method: "POST" }); box.textContent = r.ok ? "Report saved to " + r.path : "Couldn't save the report."; }]);
+    } else if (S.failureError !== (s.error || "Setup stopped.")) {
+      S.failureError = s.error || "Setup stopped."; S.failureBox.textContent = S.failureError;
+    }
+    // Another window or a recovered service can resume setup after this page shows an error.
+    // Continue GET polling without submitting another installation request.
+    S.timer = setTimeout(poll, 3000);
     return;
   }
   if (s.state === "ready") { setTimeout(() => go("done"), 700); return; }
