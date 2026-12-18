@@ -8,6 +8,8 @@ struct SetupAssistantAction { SetupAssistantStep step = SetupAssistantStep::Unkn
 SetupAssistantAction recognize_setup_assistant(const uint8_t* rgb, int width, int height);
 // Any screen with Setup Assistant's centered white card (also screens and languages without a
 // template). Read-only evidence: never a reason to click.
+// Recovery language selection is separate from the installed OS setup screens.
+bool recovery_language_screen_visible(const uint8_t* rgb, int width, int height);
 bool setup_assistant_card_visible(const uint8_t* rgb, int width, int height);
 // Read-only states have no safe button and must never result in a mouse click.
 inline bool setup_action_clickable(SetupAssistantStep step) {

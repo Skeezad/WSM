@@ -442,4 +442,31 @@ SetupAssistantAction recognize_setup_assistant(const uint8_t* rgb, int width, in
     if (best_action.step == SetupAssistantStep::Unknown || best_error > kMaxError) return {};
     return best_action;
 }
+bool recovery_language_screen_visible(const uint8_t* rgb, int width, int height) {
+    if (!rgb || width < 160 || height < 90 || width > 8192 || height > 8192) return false;
+    #include "recovery_language_template.inc"
+    const double proportional = std::min(width / 872.0, height / 492.0);
+    for (double scale : {1.0, 2.0, proportional}) {
+        if (scale <= 0) continue;
+        double error = 0; int samples = 0; bool fits = true;
+        for (int y = 23; y < 43 && fits; ++y) {
+            for (int x = 66; x < 94; ++x) {
+                const int x0 = static_cast<int>(std::floor(width/2.0 + (x*872.0/160.0-436)*scale));
+                const int y0 = static_cast<int>(std::floor(height/2.0 + (y*492.0/90.0-246)*scale));
+                const int x1 = std::max(x0+1, static_cast<int>(std::floor(width/2.0 + ((x+1)*872.0/160.0-436)*scale)));
+                const int y1 = std::max(y0+1, static_cast<int>(std::floor(height/2.0 + ((y+1)*492.0/90.0-246)*scale)));
+                if (x0<0 || y0<0 || x1>width || y1>height) { fits=false;break; }
+                int sum[3]={0,0,0},count=0;
+                for(int yy=y0;yy<y1;++yy)for(int xx=x0;xx<x1;++xx,++count)
+                    for(int c=0;c<3;++c)sum[c]+=rgb[(static_cast<size_t>(yy)*width+xx)*3+c];
+                const size_t ref=((y-23)*28+(x-66))*3;
+                for(int c=0;c<3;++c)error+=std::abs(static_cast<double>(sum[c])/count-recovery_language_template[ref+c]);
+                samples+=3;
+            }
+        }
+        if (fits && samples && error/samples < 9.0) return true;
+    }
+    return false;
+}
+
 }

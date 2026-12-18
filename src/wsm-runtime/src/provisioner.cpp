@@ -504,6 +504,22 @@ bool Provisioner::open_recovery_terminal() {
     wsm::core::QmpUnixClient q(vm_dir_ + "\\qmp.sock");
     auto dump = [this](std::vector<uint8_t>& p, int& w, int& h) { return screen_dump(p, w, h); };
     for (int attempt = 0; attempt < 4; ++attempt) {
+        std::vector<uint8_t> language_frame; int language_w=0, language_h=0;
+        if (dump(language_frame,language_w,language_h) &&
+            recovery_language_screen_visible(language_frame.data(),language_w,language_h)) {
+            log("Recovery language selector detected; continuing with English");
+            if (!q.send_key_qcode("ret")) { log("Could not confirm Recovery language"); continue; }
+            bool waiting=true;
+            for(int t=0;t<20;++t) {
+                Sleep(1000);
+                if (dump(language_frame,language_w,language_h) &&
+                    !recovery_language_screen_visible(language_frame.data(),language_w,language_h)) {
+                    waiting=false;break;
+                }
+            }
+            if(waiting) { log("Recovery language selector has not closed yet"); continue; }
+            Sleep(3000);
+        }
         q.send_key_qcode("esc");
         Sleep(800);
         if (!q.send_key_combo({"shift", "meta_l", "t"}, 100)) log("couldn't send Recovery Terminal shortcut");
