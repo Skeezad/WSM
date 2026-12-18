@@ -8,6 +8,8 @@ Open **Actions → Build and publish WSM → Run workflow**, select the source b
 
 The Windows runner downloads the pinned WebView2 SDK, compiles WSM and the modified Rust importer, runs native/JavaScript/Rust tests, builds the portable ZIP and Inno Setup installer, and tests fresh installation and upgrade preservation on the disposable runner. It publishes only after all checks pass and GitHub confirms the uploaded asset sizes and SHA-256 digests. A failed upload leaves a draft; an existing release is never overwritten.
 
+If the files reached a draft but final publication failed, **Actions → Finalize verified cloud draft** accepts the version and original build run ID. It verifies successful build/test steps, source commit, provenance and uploaded digests, then completes publication without downloading or uploading the large binaries again.
+
 Unchanged QEMU/GPU/runtime dependencies are downloaded on the runner from a fixed upstream release. Both archives are SHA-256 pinned in `packaging/runtime-artifacts.lock.json`; the core runtime binaries are also compared with the dependency fingerprints used during local testing. This is a source build of this WSM edition and the modified importer, with pinned prebuilt third-party runtime components. The upstream source archive and original notices are retained, and `build-info.json` records exact inputs and the source commit.
 
 Published assets: `WSM-Setup-X.Y.Z.exe`, `WSM-X.Y.Z-win64.zip`, this edition's source ZIP, the pinned runtime source snapshot, `SHA256SUMS.txt`, `build-info.json` and `wsm-update.json`. No Apple package or personal macOS disk is uploaded. The live macOS installation/performance checks remain separate from the cloud installer smoke tests.

@@ -50,24 +50,4 @@ foreach ($asset in $assets) {
 }
 & gh release upload $tag (Join-Path $dist 'SHA256SUMS.txt') --repo $repo
 if ($LASTEXITCODE) { throw 'Checksum upload failed. Release remains a draft.' }
-$release = & gh api "repos/$repo/releases/tags/$tag" | ConvertFrom-Json
-if ($LASTEXITCODE) { throw 'Could not verify uploaded release metadata.' }
-foreach ($asset in $assets) {
-    $remote = @($release.assets | Where-Object name -eq $asset.Name)
-    $digest = 'sha256:' + (Get-FileHash -LiteralPath $asset.FullName).Hash.ToLowerInvariant()
-    if ($remote.Count -ne 1 -or $remote[0].digest -ne $digest -or $remote[0].size -ne $asset.Length) {
-        throw "GitHub digest/size mismatch: $($asset.Name). Release remains a draft."
-    }
-}
-$installer = @($release.assets | Where-Object name -eq "WSM-Setup-$Version.exe")
-$manifest = @{
-    tag_name=$tag;name=$release.name;body=$notes;html_url=$release.html_url
-    published_at=[DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
-    draft=$false;prerelease=$false;assets=@($installer[0])
-}
-$manifest | ConvertTo-Json -Depth 12 | Set-Content (Join-Path $dist 'wsm-update.json') -Encoding utf8
-& gh release upload $tag (Join-Path $dist 'wsm-update.json') --repo $repo
-if ($LASTEXITCODE) { throw 'Update manifest upload failed. Release remains a draft.' }
-& gh release edit $tag --repo $repo --draft=false --latest
-if ($LASTEXITCODE) { throw 'Could not publish the verified draft release.' }
-"## Published WSM $Version`n`nhttps://github.com/$repo/releases/tag/$tag`n`nSource commit: $commit" >> $env:GITHUB_STEP_SUMMARY
+& (Join-Path $PSScriptRoot 'finalize-cloud-release.ps1') -Version $Version -BuildRunId $env:GITHUB_RUN_ID

@@ -1,0 +1,35 @@
+name: Finalize verified cloud draft
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version of an existing cloud-built draft
+        required: true
+        default: '1.0.0'
+      build_run_id:
+        description: Original release build run with all build/test steps successful
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: wsm-release-${{ inputs.version }}
+  cancel-in-progress: false
+jobs:
+  finalize:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Check out publication tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the tested draft and publish without re-uploading binaries
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+          BUILD_RUN_ID: ${{ inputs.build_run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: ./packaging/finalize-cloud-release.ps1 -Version $env:VERSION -BuildRunId $env:BUILD_RUN_ID
