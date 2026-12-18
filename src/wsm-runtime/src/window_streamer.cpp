@@ -6,6 +6,7 @@
 #include "wsm/qmp_unix.hpp"
 #include "wsm/runtime_desktop.hpp"
 #include "wsm/window_pixels.hpp"
+#include "wsm/desktop_pixels.hpp"
 #include "wsm/input_batches.hpp"
 #include "wsm/window_focus.hpp"
 #include "wsm/ssh_port.hpp"
@@ -1484,6 +1485,9 @@ void WindowStreamer::vnc_loop() {
 void WindowStreamer::capture_loop() {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     std::vector<uint8_t> shot, crop;                 // shot: screendump pixels (RGB)
+    std::vector<uint8_t> desktop_pixels;
+    int desktop_width = 0, desktop_height = 0;
+    bool desktop_pixels_valid = false;
     uint64_t shot_seq = 0;                           // the dump_loop frame in `shot`
     std::map<uint32_t, std::vector<uint8_t>> prev;   // last presented pixels per window
     std::map<uint32_t, std::tuple<int, int, int, int>> prev_geom;
@@ -1561,7 +1565,7 @@ void WindowStreamer::capture_loop() {
             dx0 = dirty_x0_; dy0 = dirty_y0_; dx1 = dirty_x1_; dy1 = dirty_y1_;
             dirty_x0_ = dirty_y0_ = INT_MAX; dirty_x1_ = dirty_y1_ = 0;
             if (fw <= 0 || fh <= 0) { fb_lock.unlock(); Sleep(50); continue; }
-            if (now_ms() - last_full > 2000) { dx0 = 0; dy0 = 0; dx1 = fw; dy1 = fh; last_full = now_ms(); }
+            if (!desktop_visible_.load() && now_ms() - last_full > 2000) { dx0 = 0; dy0 = 0; dx1 = fw; dy1 = fh; last_full = now_ms(); }
         } else {
             // The newest screendump from dump_loop (it already captures the next one meanwhile).
             dump_wanted_ms_.store(now_ms());
@@ -1588,21 +1592,23 @@ void WindowStreamer::capture_loop() {
         double sx = static_cast<double>(fw) / sw, sy = static_cast<double>(fh) / sh;
         compositor_.set_frame_density(static_cast<float>(sx));
         if (desktop_visible_.load()) {
-            if (vnc && desktop_frame_ready_.load() && (dx1 <= dx0 || dy1 <= dy0)) {
+            const bool valid = desktop_pixels_valid && desktop_frame_ready_.load() &&
+                               desktop_width == fw && desktop_height == fh;
+            if (vnc && valid && (dx1 <= dx0 || dy1 <= dy0)) {
                 if (fb_lock.owns_lock()) fb_lock.unlock();
                 std::unique_lock<std::mutex> wait(cap_mu_);
                 cap_cv_.wait_for(wait, std::chrono::milliseconds(100), [&] { return cap_kick_.exchange(false) || !running_.load(); });
                 continue;
             }
-            // Present the uncropped framebuffer, including Dock, menu bar and Finder.
-            // VNC pixels are BGRX; screenshots are RGB. DirectComposition needs opaque BGRA.
-            crop.resize(static_cast<size_t>(fw) * fh * 4);
-            for (size_t i = 0, n = static_cast<size_t>(fw) * fh; i < n; ++i) {
-                crop[i*4]   = src[i*bpp + (bpp == 3 ? 2 : 0)];
-                crop[i*4+1] = src[i*bpp+1];
-                crop[i*4+2] = src[i*bpp + (bpp == 3 ? 0 : 2)];
-                crop[i*4+3] = 255;
-            }
+            const auto damage = update_desktop_pixels(desktop_pixels, src, fw, fh, bpp,
+                                                      valid, dx0, dy0, dx1, dy1);
+            // GPU presentation can block on the display. Release the receiver's framebuffer
+            // before entering DirectComposition so it can already receive the next update.
+            if (fb_lock.owns_lock()) fb_lock.unlock();
+            desktop_width = fw; desktop_height = fh;
+            desktop_pixels_valid = false;
+            if (!damage) continue;
+            diag_desktop_copy_bytes_.fetch_add(damage.bytes());
             {
                 std::lock_guard<std::mutex> lock(mu_);
                 if (desktop_visible_.load()) {
@@ -1618,16 +1624,24 @@ void WindowStreamer::capture_loop() {
                 }
             }
             // Compositor layout calls back into the streamer. Never hold mu_ while presenting.
-            if (desktop_visible_.load() && compositor_.present_bgra_frame(kDesktopId, fw, fh, fw*4, crop.data())) {
+            if (desktop_visible_.load() && compositor_.present_bgra_frame(kDesktopId, fw, fh, fw*4,
+                    desktop_pixels.data(), damage.full ? 0 : damage.x, damage.full ? 0 : damage.y,
+                    damage.full ? 0 : damage.w, damage.full ? 0 : damage.h)) {
+                desktop_pixels_valid = true;
+                if (!damage.full) diag_desktop_partial_frames_.fetch_add(1);
                 std::lock_guard<std::mutex> lock(mu_);
                 if (desktop_visible_.load()) desktop_frame_ready_.store(true);
                 frames_.fetch_add(1);
+                if (diag_wait_.exchange(false)) diag_lat_ms_.store(now_ms() - last_input_ms_.load());
             }
-            if (fb_lock.owns_lock()) fb_lock.unlock();
-            std::unique_lock<std::mutex> wait(cap_mu_);
-            cap_cv_.wait_for(wait, std::chrono::milliseconds(33), [&] { return cap_kick_.exchange(false) || !running_.load(); });
+            diag_cycle_ms_.store(now_ms() - t0);
+            if (vnc) {
+                std::unique_lock<std::mutex> wait(cap_mu_);
+                cap_cv_.wait_for(wait, std::chrono::milliseconds(100), [&] { return cap_kick_.exchange(false) || !running_.load(); });
+            } // Screendump fallback is paced by its producer, not an extra display delay.
             continue;
         }
+        desktop_pixels_valid = false;
         if (dy0 < static_cast<int>(48 * sy) && fw > 200 && fh > 100) {
             // The runtime's menu bar: its height (rows the colour of its top row), and the
             // app's menus between the Apple logo and the first long gap (the status icons are

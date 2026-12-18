@@ -14,6 +14,8 @@ Complete macOS setup first. Opening the desktop starts or resumes the existing r
 
 Validation includes the native full-frame capture/presentation path using synthetic pixels, native controls, fullscreen, input mapping and launcher recovery tests. A real macOS desktop session has not yet been validated on this machine.
 
+Desktop streaming preserves VNC damage through CPU conversion and GPU upload, including at 4K. Unchanged desktops do not trigger periodic full-frame uploads, and the VNC receiver is unlocked before GPU presentation. First frames, resolution changes, mode switches and failed presentations rebuild the full opaque framebuffer. RGB screendumps remain a full-frame fallback. `/api/stream/latency` reports cumulative `desktop_copy_bytes` and `desktop_partial_frames` for diagnosis. Native desktop tests exercise a synthetic 4K framebuffer, partial updates, fullscreen controls and input mapping; timing reports are benchmarks, not macOS FPS guarantees.
+
 ## Local installer package
 
 A manually downloaded InstallAssistant.pkg can be combined with a cached partial WSM offline image using scripts/import-local-installer.cjs. This developer helper requires the matching Apple catalog manifest, the package integrity chunklist and the pinned Apple Recovery public key. It checks the signed Recovery chunklist and every package chunk before publishing a completed offline-installer.img. It leaves both inputs untouched.

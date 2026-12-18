@@ -204,10 +204,13 @@ private:
     std::atomic<int64_t> last_press_ms_{0};
     // Diagnostics (ms): last screendump's duration, and input -> first presented change.
     std::atomic<int64_t> diag_dump_ms_{0}, diag_lat_ms_{0}, diag_cycle_ms_{0};
+    std::atomic<uint64_t> diag_desktop_copy_bytes_{0}, diag_desktop_partial_frames_{0};
     std::atomic<bool> diag_wait_{false};
 public:
     std::string latency_json() const {
-        return "{\"dump_ms\":" + std::to_string(diag_dump_ms_.load()) + ",\"input_to_frame_ms\":" + std::to_string(diag_lat_ms_.load()) + ",\"cycle_ms\":" + std::to_string(diag_cycle_ms_.load()) + "}";
+        return "{\"dump_ms\":" + std::to_string(diag_dump_ms_.load()) + ",\"input_to_frame_ms\":" + std::to_string(diag_lat_ms_.load()) + ",\"cycle_ms\":" + std::to_string(diag_cycle_ms_.load()) +
+            ",\"desktop_copy_bytes\":" + std::to_string(diag_desktop_copy_bytes_.load()) +
+            ",\"desktop_partial_frames\":" + std::to_string(diag_desktop_partial_frames_.load()) + "}";
     }
 private:
     mutable std::atomic<int64_t> last_activity_ms_{0};

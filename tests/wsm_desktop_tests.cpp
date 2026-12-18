@@ -15,13 +15,35 @@ struct WindowStreamerTestAccess {
         streamer.wins_[g.wid]=g;
     }
     static void start_frame_fixture(WindowStreamer& streamer) {
-        streamer.fb_w_ = 1920; streamer.fb_h_ = 1080;
-        streamer.fb_.assign(1920*1080*4, 0x60);
+        streamer.fb_w_ = 3840; streamer.fb_h_ = 2160;
+        streamer.fb_.assign(3840ull*2160*4, 0x60);
         streamer.dirty_x0_=0; streamer.dirty_y0_=0;
-        streamer.dirty_x1_=1920; streamer.dirty_y1_=1080;
+        streamer.dirty_x1_=3840; streamer.dirty_y1_=2160;
         streamer.vnc_live_.store(true);
         streamer.running_.store(true);
         streamer.capture_thread_=std::thread(&WindowStreamer::capture_loop,&streamer);
+    }
+    static void damage(WindowStreamer& streamer) {
+        {
+            std::lock_guard<std::mutex> lock(streamer.fb_mu_);
+            streamer.dirty_x0_=100; streamer.dirty_y0_=100;
+            streamer.dirty_x1_=228; streamer.dirty_y1_=164;
+            streamer.fb_[(100*streamer.fb_w_+100)*4]=0xee;
+        }
+        streamer.cap_kick_.store(true); streamer.cap_cv_.notify_one();
+    }
+    static uint64_t copy_bytes(WindowStreamer& s) { return s.diag_desktop_copy_bytes_.load(); }
+    static uint64_t partial_frames(WindowStreamer& s) { return s.diag_desktop_partial_frames_.load(); }
+    static void resize_frame(WindowStreamer& streamer) {
+        {
+            std::lock_guard<std::mutex> lock(streamer.fb_mu_);
+            streamer.fb_w_=1920; streamer.fb_h_=1080;
+            streamer.fb_.assign(1920*1080*4,0x33);
+            // Even a small damage report must cause a full upload after resize.
+            streamer.dirty_x0_=0; streamer.dirty_y0_=0;
+            streamer.dirty_x1_=1; streamer.dirty_y1_=1;
+        }
+        streamer.cap_kick_.store(true); streamer.cap_cv_.notify_one();
     }
 };
 }
@@ -72,6 +94,23 @@ int main() {
     for(int i=0;i<200&&!streamer.desktop_frame_ready();++i)Sleep(10);
     CHECK(streamer.desktop_frame_ready());
     CHECK(streamer.frames_presented()>0);
+    // An idle desktop must do no periodic full-screen copy/upload. One small
+    // update must reach the real GPU path without reprocessing the entire frame.
+    using Access=runtime::WindowStreamerTestAccess;
+    auto bytes=Access::copy_bytes(streamer);
+    Sleep(2150); // Cross the old two-second forced full-frame refresh interval.
+    CHECK(Access::copy_bytes(streamer)==bytes);
+    auto frame=streamer.frames_presented();
+    Access::damage(streamer);
+    for(int i=0;i<100&&streamer.frames_presented()==frame;++i)Sleep(10);
+    CHECK(streamer.frames_presented()>frame);
+    CHECK(Access::partial_frames(streamer)>0);
+    CHECK(Access::copy_bytes(streamer)-bytes==128*64*4);
+    bytes=Access::copy_bytes(streamer); frame=streamer.frames_presented();
+    Access::resize_frame(streamer);
+    for(int i=0;i<100&&streamer.frames_presented()==frame;++i)Sleep(10);
+    CHECK(streamer.frames_presented()>frame);
+    CHECK(Access::copy_bytes(streamer)-bytes==1920*1080*4);
 
     // Non-client system actions and mouse coordinates work at arbitrary aspect ratios.
     SetWindowPos(hwnd,nullptr,50,60,900,700,SWP_NOZORDER);
