@@ -14,6 +14,12 @@ Complete macOS setup first. Opening the desktop starts or resumes the existing r
 
 Validation includes the native full-frame capture/presentation path using synthetic pixels, native controls, fullscreen, input mapping and launcher recovery tests. A real macOS desktop session has not yet been validated on this machine.
 
+## Local installer package
+
+A manually downloaded InstallAssistant.pkg can be combined with a cached partial WSM offline image using scripts/import-local-installer.cjs. This developer helper requires the matching Apple catalog manifest, the package integrity chunklist and the pinned Apple Recovery public key. It checks the signed Recovery chunklist and every package chunk before publishing a completed offline-installer.img. It leaves both inputs untouched.
+
+The helper requires the original partial image layout and a complete Recovery in that image. It cannot build a fresh image from the package alone. The finished image must also pass reims-util offline-installer verification before use. Setup then discovers it in runtime/reims-ctl/installers and reports zero download bytes.
+
 ## Studio interface
 
 Use Ctrl+K to search library tiles. Switch between grid and list using the icon above the library. Running filters the library by open app windows. The System Apps shortcut opens the full system folder. The source icon and Windows variants live in assets/brand.
