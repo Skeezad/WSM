@@ -18,6 +18,8 @@ Example compiler command:
 ISCC.exe /DStageDir="C:\build\WSM-X.Y.Z-win64" /DMyAppVersion="X.Y.Z" packaging/wsm-setup.iss
 ```
 
+Alternatively, after publishing `vX.Y.Z` with `WSM-X.Y.Z-win64.zip` and `SHA256SUMS.txt`, run **Actions → Package release installer** with version `X.Y.Z`. It uses the Windows 2022 runner's preinstalled compiler, validates the portable checksum and binary versions, and attaches the installer and its checksum without overwriting existing assets. The expected ZIP root is `WSM-Studio/`. This manual workflow has not yet been executed for this source change.
+
 ZIP-only releases can announce a newer version but do not enable **Download & update**. Never rename a ZIP as an EXE. An asset with a missing digest or a mismatched version/name is not executable by the updater.
 
 ## Client behavior

@@ -1,0 +1,74 @@
+name: Package release installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version with an existing vX.Y.Z release and portable ZIP
+        required: true
+        default: '1.0.0'
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Validate version
+        shell: pwsh
+        run: |
+          if ($env:VERSION -notmatch '^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$') { throw 'Use X.Y.Z' }
+      - name: Check out released source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v${{ inputs.version }}
+          persist-credentials: false
+      - name: Verify and extract the published portable package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:VERSION
+          $header = Get-Content src/wsm-runtime/include/wsm/version.hpp -Raw
+          if (!$header.Contains('#define WSM_VERSION_STRING "' + $version + '"')) { throw 'Tag and source versions differ' }
+          $downloads = Join-Path $env:RUNNER_TEMP 'wsm-release'
+          New-Item -ItemType Directory -Force $downloads | Out-Null
+          gh release download "v$version" --repo "$env:GITHUB_REPOSITORY" --pattern "WSM-$version-win64.zip" --pattern SHA256SUMS.txt --dir $downloads
+          if ($LASTEXITCODE) { throw 'Release assets are missing' }
+          $name = "WSM-$version-win64.zip"
+          $lines = @(Get-Content "$downloads/SHA256SUMS.txt" | Where-Object { $_ -match ('^[a-fA-F0-9]{64}  ' + [regex]::Escape($name) + '$') })
+          if ($lines.Count -ne 1) { throw 'A unique portable checksum is required' }
+          if ((Get-FileHash "$downloads/$name" -Algorithm SHA256).Hash -ne $lines[0].Substring(0,64)) { throw 'Portable checksum mismatch' }
+          Expand-Archive -LiteralPath "$downloads/$name" -DestinationPath "$downloads/stage"
+          $stage = "$downloads/stage/WSM-Studio"
+          foreach ($binary in @('wsm','wsmd','WsmManager','wsmlaunch')) {
+            if ((Get-Item "$stage/bin/$binary.exe").VersionInfo.ProductVersion -ne $version) { throw 'Binary version mismatch' }
+          }
+          $leaks = Get-ChildItem $stage -Recurse -File | Where-Object {
+            $_.Name -in @('id_ed25519','password','apps.json','recent-apps.txt','runtime-ready.json') -or
+            $_.Extension -in @('.qcow2','.pkg','.dmg','.vmdk','.vhdx') -or $_.FullName -match '\\runtime\\config\\'
+          }
+          if ($leaks) { throw 'Personal or Apple runtime data found in stage' }
+          "WSM_STAGE=$stage" >> $env:GITHUB_ENV
+      - name: Compile with the runner's installed Inno Setup
+        shell: pwsh
+        run: |
+          $compiler = 'C:/Program Files (x86)/Inno Setup 6/ISCC.exe'
+          if (!(Test-Path -LiteralPath $compiler)) { throw 'Inno Setup is not installed on this runner' }
+          & $compiler "/DStageDir=$env:WSM_STAGE" "/DMyAppVersion=$env:VERSION" packaging/wsm-setup.iss
+          if ($LASTEXITCODE) { throw 'Installer compilation failed' }
+      - name: Publish installer and checksum
+        shell: pwsh
+        run: |
+          $name = "WSM-Setup-$env:VERSION.exe"
+          $asset = Join-Path (Resolve-Path dist) $name
+          $checksum = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $name
+          $checksum | Set-Content "dist/$name.sha256" -Encoding ascii
+          gh release upload "v$env:VERSION" $asset "dist/$name.sha256" --repo "$env:GITHUB_REPOSITORY"
+          if ($LASTEXITCODE) { throw 'Release upload failed; existing assets were not overwritten' }

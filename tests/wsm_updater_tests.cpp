@@ -40,7 +40,7 @@ int main(int argc,char** argv) {
  if(argc>1&&std::string(argv[1])=="--live") {
   updater.check_async();
   while(updater.state().checking) std::this_thread::sleep_for(std::chrono::milliseconds(25));
-  auto state=updater.state();CHECK(state.error.empty());std::cout<<updater.state_json()<<"\n";
+  auto state=updater.state();std::cout<<updater.state_json()<<"\n";CHECK(state.error.empty());
  }
  std::cout<<"Stable release parsing, attribution boundary, version comparisons, installer URL/size/digest validation and opt-in installation passed\n";
 }
