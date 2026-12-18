@@ -5,6 +5,7 @@ add_library(wsm-appman STATIC
     src/provisioner.cpp
     src/runtime_host.cpp
     src/window_streamer.cpp
+    src/command_channel.cpp
     src/setup_assistant.cpp
     src/runtime_storage.cpp
     src/app_installer.cpp
@@ -70,7 +71,7 @@ target_link_libraries(wsmlaunch PRIVATE ws2_32 shell32)
 set(WSM_RES "${CMAKE_CURRENT_BINARY_DIR}/wsm.res")
 add_custom_command(OUTPUT "${WSM_RES}"
     COMMAND "${CMAKE_RC_COMPILER}" /nologo /fo "${WSM_RES}" "${CMAKE_CURRENT_SOURCE_DIR}/wsm.rc"
-    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/wsm.rc" "${CMAKE_SOURCE_DIR}/assets/brand/wsm.ico"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/wsm.rc" "${CMAKE_CURRENT_SOURCE_DIR}/include/wsm/version.hpp" "${CMAKE_SOURCE_DIR}/assets/brand/wsm.ico"
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 add_custom_target(wsm_icon_res DEPENDS "${WSM_RES}")
 foreach(t wsm wsmd WsmManager wsmlaunch)

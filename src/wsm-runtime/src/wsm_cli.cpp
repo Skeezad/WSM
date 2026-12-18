@@ -6,6 +6,7 @@
 #include "wsm/app_registry.hpp"
 #include "wsm/shell_integration.hpp"
 #include "wsm/paths.hpp"
+#include "wsm/version.hpp"
 
 #include <windows.h>
 #include <tlhelp32.h>
@@ -17,7 +18,7 @@
 #include <vector>
 
 static void print_usage() {
-    std::cout << "WSM — Windows Subsystem for macOS (CLI v0.1.0)\n"
+    std::cout << "WSM — Windows Subsystem for macOS " << wsm::kWsmVersion << " · " << wsm::kWsmCreator << "\n"
               << "Usage:\n"
               << "  wsm doctor              Probe WHPX, Vulkan/GPU, storage, and host readiness\n"
               << "  wsm vm-cmd              Print the configured QEMU WHPX + reims-vgpu command\n"

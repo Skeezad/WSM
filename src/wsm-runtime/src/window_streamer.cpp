@@ -251,7 +251,8 @@ uint64_t fnv1a(const uint8_t* d, size_t n, uint64_t h = 1469598103934665603ull) 
 } // namespace
 
 WindowStreamer::WindowStreamer(compositor::RootlessCompositor& compositor, std::string wsm_root)
-    : compositor_(compositor), root_(std::move(wsm_root)) {
+    : compositor_(compositor), root_(std::move(wsm_root)),
+      launch_channel_([this]{return ssh_base()+quote_arg("exec /bin/zsh -s");}) {
     // The per-frame screendump goes to %TEMP% (normally the system SSD), never to the drive
     // holding the runtime, so frame captures don't compete with macOS's own disk reads.
     char tmp[MAX_PATH] = {};
@@ -402,15 +403,24 @@ void WindowStreamer::set_guest_clipboard(const std::string& text) {
     }).detach();
 }
 
-bool WindowStreamer::launch_app(const std::string& app, std::string& err) {
-    auto cmd = gui_open_command(app);
+bool WindowStreamer::app_window_ready(const std::string& app) const {
+    if(app.empty())return false;
+    std::lock_guard<std::mutex> lock(mu_);
+    for (const auto& [wid,window]:wins_)
+        if(window.bundle==app||window.owner==app||(app.find('/')!=std::string::npos&&guest_app_name(app)==window.owner))return true;
+    return false;
+}
+
+bool WindowStreamer::launch_app(const std::string& app, std::string& err, const std::string& known_path) {
+    auto cmd = gui_open_command(is_guest_app_path(known_path)?known_path:app, desktop_ready());
     int timeout_ms = 30000;
     if (app == "com.apple.dt.Xcode") {
         // Xcode's first launch (also after each update) installs system components and asks for
         // an administrator password in a dialog. The runtime account has passwordless sudo, so
         // do it here first (0.2 s check; ~30 s once), and Xcode opens straight to its window.
-        cmd = "xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1 || { sudo -n xcodebuild -license accept; sudo -n xcodebuild -runFirstLaunch; } >/dev/null 2>&1; " + cmd;
-        timeout_ms = 300000;
+        // Component preparation can take minutes. Keep it off the interactive
+        // shell so another app can open while Xcode is being prepared.
+        guest_exec("xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1 || { sudo -n xcodebuild -license accept; sudo -n xcodebuild -runFirstLaunch; } >/dev/null 2>&1",nullptr,300000);
     }
     {
         // The user asked for it: its windows may show now (also when it was started hidden).
@@ -420,21 +430,29 @@ bool WindowStreamer::launch_app(const std::string& app, std::string& err) {
         for (const auto& [wid, window] : wins_)
             if (window.bundle == app || window.owner == app ||
                 (app.find('/') != std::string::npos && guest_app_name(app) == window.owner)) visible = true;
+        diag_launch_window_ms_.store(0);
         if (!visible) pending_launches_[app] = now_ms();
     }
     std::string out;
-    int rc = quick(cmd, &out, timeout_ms);
+    const auto dispatch_started=now_ms();
+    int rc = launch_channel_.execute(cmd, &out, timeout_ms);
+    diag_launch_ms_.store(now_ms()-dispatch_started);
     if (rc != 0) {
         { std::lock_guard<std::mutex> lock(mu_); pending_launches_.erase(app); }
-        err = out.empty() ? ("exit " + std::to_string(rc)) : out; return false;
+        err = out.empty() ? (rc<0?"WSM couldn't send the launch request. Check that the Mac desktop is ready.":"exit " + std::to_string(rc)) : out; return false;
     }
     last_input_ms_.store(now_ms());
+    wake_vnc();cap_kick_.store(true);cap_cv_.notify_one();
     if (app.find('/') == std::string::npos && app.find('.') != std::string::npos) remember_recent(app);
     return true;
 }
 
 void WindowStreamer::remember_recent(const std::string& id) {
     std::lock_guard<std::mutex> lk(recent_mu_);
+    if (id==recent_head_) return;
+    if (id.empty()||id.size()>200) return;
+    for(unsigned char c:id)if(!(std::isalnum(c)||c=='.'||c=='-'||c=='_'))return;
+    recent_head_=id;
     const std::string path = root_ + "\\runtime\\config\\recent-apps.txt";
     std::vector<std::string> ids{id};
     std::ifstream in(path);
@@ -653,16 +671,17 @@ void WindowStreamer::prewarm_apps() {
     for (auto& id : ids) list += " " + id;
     std::thread([this, list] {
         for (int i = 0; i < 15 && running_.load(); ++i) Sleep(1000);
-        if (!running_.load() || !watching_.load() || desktop_visible_.load()) return;
+        if (!running_.load() || !watching_.load()) return;
         quick("( ( for id in" + list + "; do "
-              "p=$(osascript -l JavaScript -e \"ObjC.import('AppKit'); $.NSWorkspace.sharedWorkspace.URLForApplicationWithBundleIdentifier('$id').path.js\" 2>/dev/null); "
-              "[[ -n $p && -d \"$p/Contents/MacOS\" ]] && taskpolicy -b find \"$p/Contents/MacOS\" -maxdepth 1 -type f -size -96M -exec cat {} + >/dev/null 2>&1; "
-              "done ) </dev/null &>/dev/null & )", nullptr, 15000);
+              "p=$(taskpolicy -b osascript -l JavaScript -e \"ObjC.import('AppKit'); $.NSWorkspace.sharedWorkspace.URLForApplicationWithBundleIdentifier('$id').path.js\" 2>/dev/null); "
+              "[[ -n $p && -d \"$p/Contents/MacOS\" ]] && taskpolicy -b find \"$p/Contents/MacOS\" -maxdepth 1 -type f -size -96M -exec cat {} + 2>/dev/null; "
+              "done ) | head -c 67108864 >/dev/null ) </dev/null &>/dev/null &", nullptr, 15000);
     }).detach();
 }
 
 void WindowStreamer::start() {
     if (running_.exchange(true)) return;
+    launch_channel_.start();
     // Never the throwing overload: with cache (or cache\tmp) a junction to a drive that is gone it
     // threw, and wsmd ended at every start before it could say why (#148).
     std::error_code dir_ec;
@@ -678,6 +697,7 @@ void WindowStreamer::start() {
 
 void WindowStreamer::stop() {
     if (!running_.exchange(false)) return;
+    launch_channel_.stop();
     if (watch_proc_) TerminateProcess(static_cast<HANDLE>(watch_proc_), 0);
     in_cv_.notify_all();
     {
@@ -891,6 +911,7 @@ void WindowStreamer::watch_loop() {
                             // Avoid prewarming an app or cleaning up while its overlay is active.
                             while (running_.load() && (!setup_detection_known_.load() || setup_active_.load())) Sleep(500);
                             if (!running_.load()) return;
+                            launch_channel_.execute(":",nullptr,15000); // Pay the SSH handshake before the user's first click.
                             // scp doesn't create folders, and cache cleanup inside macOS can remove it.
                             quick("mkdir -p ~/Library/Caches/WSM/icons ~/Library/Caches/WSM/inbox", nullptr, 15000);
                             if (const std::string set_zone = guest_timezone_command(host_timezone()); !set_zone.empty())
@@ -1086,12 +1107,17 @@ void WindowStreamer::apply_window_list(const std::string& list) {
                 const auto& app = pending->first;
                 const bool matches = app == g.bundle || app == g.owner ||
                     (app.find('/') != std::string::npos && guest_app_name(app) == g.owner);
-                pending = matches ? pending_launches_.erase(pending) : std::next(pending);
+                if(matches){diag_launch_window_ms_.store(now_ms()-pending->second);pending=pending_launches_.erase(pending);}else ++pending;
             }
         }
         seen[g.wid] = g;
     }
 
+    // Remember genuine foreground app changes in desktop mode too. This only
+    // updates the bounded local warm-up history, never launches a hidden app.
+    const GuestWin* foreground=nullptr;
+    for(const auto& [wid,g]:seen)if(app_layer(g.layer)&&!g.bundle.empty()&&(!foreground||g.z>foreground->z))foreground=&g;
+    if(foreground)remember_recent(foreground->bundle);
     std::vector<uint32_t> gone;
     std::lock_guard<std::mutex> lk(mu_);
     {

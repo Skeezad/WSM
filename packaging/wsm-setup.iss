@@ -1,7 +1,7 @@
 ; Modified by Skeezad for local WSM development.
-; Build with ISCC /DStageDir="..." /DMyAppVersion="0.2.8" WSM-Setup.iss
+; Build with ISCC /DStageDir="..." /DMyAppVersion="1.0.0" WSM-Setup.iss
 #ifndef MyAppVersion
-  #define MyAppVersion "0.2.8"
+  #define MyAppVersion "1.0.0"
 #endif
 #ifndef AppIdValue
   #define AppIdValue "{{B25841B1-C9DA-49F2-B06F-C46B86EF590E}"

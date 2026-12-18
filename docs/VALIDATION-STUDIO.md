@@ -1,5 +1,13 @@
 # Local Studio validation — 2026-12-18
 
+## WSM 1.0.0 launch update
+
+- All four WSM executables report ProductVersion `1.0.0` and CompanyName `Skeezad`; CLI and HTTP health use the same version constants. Installer defaults, main UI and setup footer match.
+- 18 native suites passed. The new launch suite verifies persistent connection reuse, independence from a blocked background channel, cancellation, duplicate coalescing and concurrent failure reporting. Related suites were rerun after final channel changes.
+- 42 JavaScript tests passed, including immediate launch failures, non-overlapping launch polling, window-ready feedback and branding consistency.
+- On the existing macOS session, five warm foreground SSH round trips averaged 15.6 ms with an ordinary short Windows wait, then 3.2 ms with the high-resolution one-shot. An existing Calculator open dispatch took 47 ms in the latter measurement. These are command-path timings, not cold app startup times.
+- Real guest zsh syntax validation passed for the generated bounded recent-app warm-up command. Existing application and macOS cold starts still depend on file, framework and shader initialization.
+
 - Native Release build: successful with Visual Studio 2022 Build Tools on Windows x64. Existing filesystem deprecation warnings remain.
 - Native test coverage: 17 registered suites passed, including fullscreen input, per-monitor DPI, pixel alignment, hidden-service startup, desktop lifecycle and local-package selection. Related suites were rerun after the final viewer changes.
 - JavaScript: 36 tests passed, including source selection, missing local packages, byte/percentage presentation, cached preview labels and setup outage recovery.

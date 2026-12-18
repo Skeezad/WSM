@@ -321,16 +321,27 @@ async function openApp(app) {
   state.busy.add(app.id); renderApps();
   try {
     const r = await api("/api/apps/launch", { method: "POST", body: app.id });
-    if (r.ok === false) toast(r.error || `${app.name} couldn't open.`, "bad");
+    if (r.ok === false) { toast(r.error || `${app.name} couldn't open.`, "bad");state.busy.delete(app.id);renderApps();return; }
     else if (r.hint) toast(r.hint);
-  } catch { toast("WSM's background service isn't responding. Close and reopen WSM.", "bad"); }
+  } catch { toast("WSM's background service isn't responding. Close and reopen WSM.", "bad");state.busy.delete(app.id);renderApps();return; }
   // Keep bouncing until its window shows up (or give up after a while).
   const t0 = Date.now();
   let checked = false;
+  let polling = false;
   const wait = setInterval(async () => {
+    if (polling) return;
+    polling = true;
+    try {
+    let launch = null;
+    try { launch = await api("/api/apps/launch/status?id=" + encodeURIComponent(app.id), {signal:AbortSignal.timeout(5000)}); } catch {}
+    if (launch?.state === "failed") {
+      clearInterval(wait);state.busy.delete(app.id);renderApps();toast(launch.error || `${app.name} couldn't open.`,"bad");return;
+    }
+    if (launch?.window_ready === true) {state.windowRevision=(state.windowRevision||0)+1;state.running.add(app.name);}
     if (state.running.has(app.name)) { clearInterval(wait); state.busy.delete(app.id); renderApps(); return; }
+    const starting = launch?.state === "queued" || launch?.state === "starting";
     // No window after a while: ask macOS why instead of bouncing in silence (#155).
-    if (!checked && Date.now() - t0 > 20000) {
+    if (!starting && !checked && Date.now() - t0 > 20000) {
       checked = true;
       try {
         const c = await api("/api/apps/check", { method: "POST", body: app.id });
@@ -343,8 +354,9 @@ async function openApp(app) {
         if (c.ok && c.message) toast(c.message);
       } catch {}
     }
-    if (Date.now() - t0 > 45000) { clearInterval(wait); state.busy.delete(app.id); renderApps(); }
-  }, 400);
+    if (Date.now() - t0 > (starting ? 185000 : 45000)) { clearInterval(wait); state.busy.delete(app.id); renderApps(); }
+    } finally {polling=false;}
+  }, 250);
 }
 
 // ---------- installing ----------
@@ -964,13 +976,14 @@ async function refreshRuntime() {
   try {
     const desktopRevisionAtRequest = desktopRevision;
     const desktopPendingAtRequest = desktopPending;
+    const windowRevisionAtRequest = state.windowRevision || 0;
     const opts = { signal: AbortSignal.timeout(15000) };
     const [vm, setup, wins] = await Promise.all([api("/api/vm/status", opts), api("/api/provision/status", opts), api("/api/windows", opts)]);
     if (!vm?.state || !Array.isArray(wins) || typeof setup?.vm_exists !== "boolean") throw Error("Incomplete runtime status");
     state.runtime = setup && setup.vm_exists === false ? "not_installed" : vm.state;
     if (!desktopPending && !desktopPendingAtRequest && desktopRevision === desktopRevisionAtRequest) { state.desktopOpen = vm.desktop_visible === true; state.desktopFrame = vm.desktop_frame_ready === true; }
     state.setup = setup;
-    state.running = new Set(Array.isArray(wins) ? wins.map((w) => w.title) : []);
+    if (windowRevisionAtRequest === (state.windowRevision || 0)) state.running = new Set(Array.isArray(wins) ? wins.map((w) => w.title) : []);
     if (vm.ram_mb) {
       const used = vm.working_set_mb || 0;
       $("rt-mem").textContent = used

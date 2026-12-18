@@ -20,7 +20,7 @@ cargo test --manifest-path vendor/reims-util/Cargo.toml --locked
 برای ساخت بستهٔ کامل، اجزای QEMU، reims-ctl و GPU نیز لازم‌اند؛ خودشان در این آرشیو کوچک سورس قرار ندارند. نسخه و نشانی سورس دقیقشان در `packaging/patches/QEMU-SOURCES.txt` آمده است. اگر بستهٔ قابل‌حمل همین نسخه را دارید، اجزای `runtime/reims-ctl/qemu/current`، `runtime/reims-ctl/prebuilt` و `cache/cargo/bin/reims-ctl.exe` همان ورودی‌های بسته‌ساز هستند. هیچ دیسک VM یا پوشهٔ تنظیمات شخصی را برای اشتراک‌گذاری کپی نکنید.
 
 ```powershell
-./packaging/build-release.ps1 -Version Studio -BinDir ./build/native/bin/Release
+./packaging/build-release.ps1 -Version 1.0.0 -BinDir ./build/native/bin/Release
 ```
 
 ## نصب با پکیج محلی

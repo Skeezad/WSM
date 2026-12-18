@@ -1,6 +1,10 @@
-# WSM
+# WSM 1.0.0
 
 Windows Subsystem for macOS · Local development edition by Skeezad
+
+Application launches use a dedicated reusable SSH channel and a coalescing worker queue. Slow guest startup and Xcode component preparation no longer occupy the HTTP request loop. The UI observes guest windows at 250 ms intervals while launching, reports worker errors and keeps status polls from overlapping. A verified GUI session can open a known app path directly with the GUI-bootstrap command as a fallback. Recent foreground apps are recorded locally and their executable pages can be warmed at background priority with a 64 MiB total cap; no app is started hidden.
+
+The interactive channel uses a one-shot high-resolution wait while a command is pending, avoiding the roughly 15.6 ms rounding measured with an ordinary short Windows wait. `wsm_launch_pipeline_tests --guest <WSM folder>` measures the warm channel and an existing Calculator dispatch; this is a command-delivery measurement, not a cold application-start guarantee.
 
 Modified from the 0.2.8 source snapshot (24395b0). See [NOTICE](NOTICE) for attribution. This source tree contains no Apple installer. No builds have been released. WSM self-updates are disabled for local development.
 

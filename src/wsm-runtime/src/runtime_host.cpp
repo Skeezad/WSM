@@ -121,6 +121,7 @@ bool RuntimeHost::resume(std::string& err) {
 }
 
 bool RuntimeHost::ensure_running(std::string& err, uint64_t* took_ms) {
+    std::lock_guard<std::mutex> start_lock(ensure_mu_);
     auto t0 = std::chrono::steady_clock::now();
     auto done = [&] {
         runtime_interactive_qos(static_cast<DWORD>(pid()));

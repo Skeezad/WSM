@@ -13,6 +13,7 @@
 // inside the runtime show whatever is on top there; the macOS menu bar is not mirrored yet.
 #include "wsm/compositor.hpp"
 #include "wsm/protocol.hpp"
+#include "wsm/command_channel.hpp"
 
 #include <atomic>
 #include <condition_variable>
@@ -49,7 +50,8 @@ public:
     int hit_caption(uint64_t window_id, int x, int y);
 
     // Opens an app inside the runtime by bundle identifier (falls back to a path/name).
-    bool launch_app(const std::string& bundle_id_or_path, std::string& err);
+    bool launch_app(const std::string& bundle_id_or_path, std::string& err, const std::string& known_path = {});
+    bool app_window_ready(const std::string& app) const;
     // Runs a shell command inside the runtime as the runtime user. Returns exit code.
     int guest_exec(const std::string& command, std::string* out = nullptr, uint32_t timeout_ms = 60000,
                    const std::function<void(const std::string&)>& on_line = {}) const;
@@ -205,6 +207,7 @@ private:
     std::atomic<int64_t> last_press_ms_{0};
     // Diagnostics (ms): last screendump's duration, and input -> first presented change.
     std::atomic<int64_t> diag_dump_ms_{0}, diag_lat_ms_{0}, diag_cycle_ms_{0};
+    std::atomic<int64_t> diag_launch_ms_{0}, diag_launch_window_ms_{0};
     std::atomic<uint64_t> diag_desktop_copy_bytes_{0}, diag_desktop_partial_frames_{0};
     std::atomic<bool> diag_wait_{false};
 public:
@@ -213,7 +216,8 @@ public:
             ",\"desktop_copy_bytes\":" + std::to_string(diag_desktop_copy_bytes_.load()) +
             ",\"desktop_partial_frames\":" + std::to_string(diag_desktop_partial_frames_.load()) +
             ",\"vnc_activity_wakes\":" + std::to_string(vnc_wakes_.load()) +
-            ",\"frame_width\":" + std::to_string(diag_frame_w_.load()) + ",\"frame_height\":" + std::to_string(diag_frame_h_.load()) + "}";
+            ",\"frame_width\":" + std::to_string(diag_frame_w_.load()) + ",\"frame_height\":" + std::to_string(diag_frame_h_.load()) +
+            ",\"app_dispatch_ms\":" + std::to_string(diag_launch_ms_.load()) + ",\"app_window_ms\":" + std::to_string(diag_launch_window_ms_.load()) + "}";
     }
 private:
     mutable std::atomic<int64_t> last_activity_ms_{0};
@@ -279,6 +283,7 @@ private:
     std::atomic<int64_t> sim_tune_ms_{0};
     void remember_recent(const std::string& bundle_id);
     std::mutex recent_mu_;
+    std::string recent_head_;
     std::string hidden_bundle_;        // started hidden by prewarm_apps; its windows stay
     int64_t hidden_until_ms_ = 0;      // off Windows until the user opens it (guarded by mu_)
     std::function<void(const std::string&)> on_guest_clipboard_;
@@ -291,6 +296,7 @@ private:
     void* sh_proc_ = nullptr;   // persistent ssh + zsh -s
     void* sh_in_ = nullptr;
     void* sh_out_ = nullptr;
+    CommandChannel launch_channel_;
     std::atomic<int64_t> last_raise_ms_{0};
     std::atomic<uint32_t> last_raise_pid_{0};
     std::atomic<uint32_t> suppressed_buttons_{0};

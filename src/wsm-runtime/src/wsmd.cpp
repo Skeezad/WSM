@@ -16,6 +16,7 @@
 #include "wsm/webdav_server.hpp"
 #include "wsm/runtime_host.hpp"
 #include "wsm/window_streamer.hpp"
+#include "wsm/app_launch_queue.hpp"
 #include "wsm/app_installer.hpp"
 #include "wsm/diagnostic_output.hpp"
 #include "wsm/reims_registry.hpp"
@@ -776,6 +777,17 @@ int main() {
     // Settings > macOS 27 > Build: hours of work inside macOS with restarts in between; nothing
     // else may pause, shut down or update the runtime meanwhile.
     wsm::runtime::Macos27Builder macos27_builder(wsm_root, runtime, streamer);
+    wsm::runtime::AppLaunchQueue launches([&](const std::string& id,std::string& error) {
+        if (!runtime.ensure_running(error)) return false;
+        if (!streamer.watching()) streamer.kick();
+        const auto deadline=GetTickCount64()+180000;
+        while(g_running.load()&&!streamer.desktop_ready()&&GetTickCount64()<deadline) Sleep(50);
+        if(!g_running.load()) {error="WSM is closing.";return false;}
+        if(!streamer.desktop_ready()) {error="macOS has not finished starting. Open the desktop to check its status.";return false;}
+        wsm::runtime::AppBundleInfo info;
+        {std::lock_guard<std::mutex> lock(apps_mu);if(!apps.find(id,info)){error="The app is no longer in the library.";return false;}}
+        return streamer.launch_app(id,error,info.bundle_path);
+    });
     wsm::runtime::UsbBridge usb_bridge(wsm_root);
     // Update checks: first a few minutes after start (never competing with a cold boot), then
     // the updater's own once-a-day rule; automatic installs only while macOS is stopped.
@@ -1522,7 +1534,8 @@ int main() {
         } else if (method == "GET" && (path == "/ui/app.js" || path == "/ui/i18n.js")) {
             resp = http_response(200, "OK", read_file_text(ui_dir + (path == "/ui/i18n.js" ? "\\i18n.js" : "\\app.js")), "application/javascript; charset=utf-8");
         } else if (method == "GET" && path == "/api/health") {
-            resp = http_response(200, "OK", "{\"status\":\"ok\",\"version\":\"0.1.0\",\"service\":\"wsmd\"}");
+            resp = http_response(200, "OK", std::string("{\"status\":\"ok\",\"version\":\"") + wsm::kWsmVersion +
+                "\",\"creator\":\"" + wsm::kWsmCreator + "\",\"service\":\"wsmd\"}");
         } else if (method == "GET" && path == "/api/share") {
             resp = http_response(200, "OK", std::string("{\"enabled\":") + (share.enabled() ? "true" : "false") +
                                  ",\"mac_path\":\"~/Windows\"}");
@@ -2055,25 +2068,9 @@ int main() {
             if (!apps.find(app_id, info)) {
                 resp = http_response(404, "Not Found", "{\"ok\":false,\"error\":\"App not found\"}");
             } else {
-                std::string start_err;
-                // Opens the app inside the runtime; its windows then appear on the Windows desktop.
-                // A paused runtime resumes instantly; a cold one boots, and the open is retried
-                // in the background so this request returns at once.
-                auto t0 = GetTickCount64();
-                const bool was_running = runtime.status().state == wsm::runtime::RtState::Running;
-                runtime.ensure_running(start_err);
-                // Reconnect the window watcher only after a resume/boot. Doing it on every launch
-                // dropped and re-created every open window (flicker) and slowed the launch.
-                if (!was_running || !streamer.watching()) streamer.kick();
-                std::string launch_err;
-                bool sent = streamer.launch_app(info.id, launch_err);
-                if (!sent) {
-                    std::string id = info.id;
-                    std::thread([&streamer, id] {
-                        std::string e;
-                        for (int i = 0; i < 60 && !streamer.launch_app(id, e); ++i) Sleep(3000);
-                    }).detach();
-                }
+                // Queueing never waits for boot, SSH, LaunchServices or an app's cold start.
+                // The worker coalesces double clicks and records a bounded result for polling.
+                const bool queued=launches.enqueue(info.id);
                 // Xcode with the default 5 GB: macOS runs out of memory while it indexes or builds
                 // and Xcode quits. Point at Settings > Resources.
                 std::string hint;
@@ -2083,10 +2080,13 @@ int main() {
                     if (mib < 8192) hint = ",\"hint\":\"Xcode works best with at least 8 GB of memory for macOS. You can change this in Settings > Resources.\"";
                 }
                 resp = http_response(200, "OK",
-                                     std::string("{\"ok\":true") + hint + ",\"dispatched\":" + (sent ? "true" : "false") +
-                                     ",\"ms\":" + std::to_string(GetTickCount64() - t0) +
-                                     ",\"runtime_state\":\"" + std::string(wsm::runtime::rt_state_name(runtime.status().state)) + "\"}");
+                                     std::string("{\"ok\":true") + hint + ",\"queued\":" + (queued?"true":"false") + "}");
             }
+        } else if (method=="GET"&&path=="/api/apps/launch/status") {
+            const auto id=query.rfind("id=",0)==0?url_decode(query.substr(3)):"";
+            const auto status=launches.status(id);
+            resp=http_response(200,"OK",std::string("{\"state\":\"")+status.state+"\",\"error\":\""+json_escape_str(status.error)+
+                "\",\"dispatch_ms\":"+std::to_string(status.elapsed_ms)+",\"window_ready\":"+(streamer.app_window_ready(id)?"true":"false")+"}");
         } else if (method == "POST" && path == "/api/apps/check") {
             // The app was opened but no window came (#155): why, in words the user can act on.
             std::string app_id = extract_http_body(req);
@@ -2194,6 +2194,8 @@ int main() {
     }
 
     closesocket(listen_sock);
+    streamer.stop();
+    launches.stop();
     guest_bridge.stop();
     audio.shutdown();
     clipboard.stop();

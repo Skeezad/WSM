@@ -84,6 +84,7 @@ private:
 
     std::string root_, vm_, vm_dir_, reims_ctl_;
     mutable std::mutex mu_;
+    std::mutex ensure_mu_;
 };
 
 const char* rt_state_name(RtState s);
