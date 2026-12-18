@@ -48,3 +48,5 @@ try {
         Select-Object -First 24 -ExpandProperty FullName | Write-Host
 } finally { $source.Dispose() }
 "WSM_UPSTREAM_ROOT=$upstream" >> $env:GITHUB_ENV
+# robocopy's 1..7 codes mean success; do not let the runner treat one as a failure.
+$global:LASTEXITCODE = 0
