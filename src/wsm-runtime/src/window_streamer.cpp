@@ -94,23 +94,8 @@ ObjC.import('CoreGraphics'); ObjC.import('AppKit');
 ObjC.bindFunction('CGWindowListCopyWindowInfo', ['id', ['unsigned int', 'unsigned int']]);
 var so = $.NSFileHandle.fileHandleWithStandardOutput;
 function out(s) { so.writeData($(s + "\n").dataUsingEncoding($.NSUTF8StringEncoding)); }
-// The runtime's desktop is one flat colour. Nothing else is ever shown, and the host turns
-// that colour transparent where it shows through a window's rounded corners.
-try {
-  var dir = "/Users/wsm/Library/Application Support/WSM", png = dir + "/backdrop.png";
-  var fm = $.NSFileManager.defaultManager;
-  fm.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(dir, true, $(), null);
-  if (!fm.fileExistsAtPath(png)) {
-    var rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(
-      null, 8, 8, 8, 3, false, false, "NSDeviceRGBColorSpace", 0, 0);
-    var c = $.NSColor.colorWithDeviceRedGreenBlueAlpha(18/255, 20/255, 22/255, 1);
-    for (var y = 0; y < 8; y++) for (var x = 0; x < 8; x++) rep.setColorAtXY(c, x, y);
-    rep.representationUsingTypeProperties(4 /* PNG */, $()).writeToFileAtomically(png, true);
-  }
-  var u = $.NSURL.fileURLWithPath(png), ws = $.NSWorkspace.sharedWorkspace, sc = $.NSScreen.mainScreen;
-  var cur = ws.desktopImageURLForScreen(sc);
-  if (!cur || cur.isNil() || ObjC.unwrap(cur.path) != png) ws.setDesktopImageURLForScreenOptionsError(u, sc, $(), null);
-} catch (e) {}
+// Observe the session without changing its wallpaper or appearance. Rounded
+// corners are clipped geometrically on the host; no desktop colour key is needed.
 var f = $.NSScreen.mainScreen.frame;
 out("S " + Math.round(f.size.width) + " " + Math.round(f.size.height));
 var skip = {"Window Server":1,"Dock":1,"SystemUIServer":1,"Control Center":1,"Spotlight":1,
@@ -668,7 +653,7 @@ void WindowStreamer::prewarm_apps() {
     for (auto& id : ids) list += " " + id;
     std::thread([this, list] {
         for (int i = 0; i < 15 && running_.load(); ++i) Sleep(1000);
-        if (!running_.load() || !watching_.load()) return;
+        if (!running_.load() || !watching_.load() || desktop_visible_.load()) return;
         quick("( ( for id in" + list + "; do "
               "p=$(osascript -l JavaScript -e \"ObjC.import('AppKit'); $.NSWorkspace.sharedWorkspace.URLForApplicationWithBundleIdentifier('$id').path.js\" 2>/dev/null); "
               "[[ -n $p && -d \"$p/Contents/MacOS\" ]] && taskpolicy -b find \"$p/Contents/MacOS\" -maxdepth 1 -type f -size -96M -exec cat {} + >/dev/null 2>&1; "
@@ -695,7 +680,11 @@ void WindowStreamer::stop() {
     if (!running_.exchange(false)) return;
     if (watch_proc_) TerminateProcess(static_cast<HANDLE>(watch_proc_), 0);
     in_cv_.notify_all();
-    if (vnc_sock_ != static_cast<uintptr_t>(INVALID_SOCKET)) closesocket(static_cast<SOCKET>(vnc_sock_));
+    {
+        std::lock_guard<std::mutex> lock(vnc_write_mu_);
+        if (vnc_sock_ != static_cast<uintptr_t>(INVALID_SOCKET))
+            shutdown(static_cast<SOCKET>(vnc_sock_), SD_BOTH); // Receiver owns the final close.
+    }
     if (sh_proc_) TerminateProcess(static_cast<HANDLE>(sh_proc_), 0);
     if (vnc_thread_.joinable()) vnc_thread_.join();
     if (watch_thread_.joinable()) watch_thread_.join();
@@ -784,6 +773,17 @@ size_t WindowStreamer::window_count() const {
     return wins_.size() - wins_.count(kMenuBarWid) + (desktop_visible_.load() ? 1 : 0);   // WSM's menu bar strip is no app window
 }
 
+bool WindowStreamer::apply_system_downloads_policy(bool paused, std::string& error) {
+    if (!copy_to_guest(root_ + "\\src\\wsm-guest\\agent\\wsm-system-downloads.sh",
+                       "Library/Caches/WSM/wsm-system-downloads.sh") ||
+        guest_exec(std::string("zsh ~/Library/Caches/WSM/wsm-system-downloads.sh ") +
+                   (paused ? "pause" : "resume"), nullptr, 15000) != 0) {
+        error = "Couldn't apply background download settings to macOS.";
+        return false;
+    }
+    return true;
+}
+
 void WindowStreamer::watch_loop() {
     uint32_t recovered_updater = 0;
     while (running_.load()) {
@@ -799,6 +799,12 @@ void WindowStreamer::watch_loop() {
         setup_detection_known_.store(false);
         std::string desktop;
         if (guest_exec(desktop_probe_command(), &desktop, 15000) != 0) { Sleep(2000); continue; }
+        // Apply the saved network preference as soon as SSH is available, before
+        // the GUI session finishes loading and starts its optional model downloads.
+        std::string network_error;
+        if (!apply_system_downloads_policy(std::filesystem::exists(
+                root_ + "\\runtime\\config\\pause-system-downloads"), network_error))
+            std::ofstream(root_ + "\\logs\\window-stream.log", std::ios::app) << network_error << '\n';
         if (desktop.rfind("UAU ", 0) == 0) {
             std::istringstream probe(desktop.substr(4));
             uint32_t pid = 0; std::string elapsed;
@@ -1355,6 +1361,23 @@ uint32_t be32(const uint8_t* p) { return (uint32_t(p[0]) << 24) | (uint32_t(p[1]
 // Frames from QEMU's VNC server on 127.0.0.1 (the runtime is started with -vnc). QEMU tracks
 // which parts of the screen changed and sends only those, so a blinking caret costs a few
 // hundred bytes instead of a 6 MB screen capture. Pixels land straight in fb_ (BGRX).
+void WindowStreamer::wake_vnc() {
+    std::lock_guard<std::mutex> lock(vnc_write_mu_);
+    const auto now = now_ms();
+    if (!vnc_live_.load() || vnc_sock_ == static_cast<uintptr_t>(INVALID_SOCKET) ||
+        now - vnc_wake_ms_ < 16) return;
+    // QMP input bypasses VNC's client-activity refresh reset. QEMU resets that
+    // timer on messages > 3. An extended key-up for reserved scancode zero is
+    // filtered by QEMU's keyboard state (it was never pressed through VNC).
+    // This wakes display refresh without a guest HID event, clipboard change
+    // or audio extension. The fallback keysym is mapped if -k is ever enabled.
+    const uint8_t activity[] = {255, 0, 0, 0, 0, 0, 0xff, 0xe1, 0, 0, 0, 0};
+    if (sock_write(static_cast<SOCKET>(vnc_sock_), activity, sizeof(activity))) {
+        vnc_wake_ms_ = now;
+        vnc_wakes_.fetch_add(1);
+    }
+}
+
 void WindowStreamer::vnc_loop() {
     WSADATA wsa{};
     WSAStartup(MAKEWORD(2, 2), &wsa);
@@ -1376,7 +1399,7 @@ void WindowStreamer::vnc_loop() {
         setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nd), sizeof(nd));
         int rcv = 8 << 20;
         setsockopt(s, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&rcv), sizeof(rcv));
-        vnc_sock_ = static_cast<uintptr_t>(s);
+        { std::lock_guard<std::mutex> lock(vnc_write_mu_); vnc_sock_ = static_cast<uintptr_t>(s); }
 
         bool ok = true;
         uint8_t b[256];   // the server's list of security types alone can be 255 bytes
@@ -1461,6 +1484,7 @@ void WindowStreamer::vnc_loop() {
                 }
                 cap_kick_.store(true);
                 cap_cv_.notify_one();
+                if (n > 0) wake_vnc(); // Keep active animations at the base refresh interval.
                 ok = request(true);
             } else if (type == 1) {                            // SetColourMapEntries (unused)
                 if (!sock_read(s, b, 5)) break;
@@ -1476,8 +1500,11 @@ void WindowStreamer::vnc_loop() {
             } else break;
         }
         vnc_live_.store(false);
-        vnc_sock_ = static_cast<uintptr_t>(INVALID_SOCKET);
-        closesocket(s);
+        {
+            std::lock_guard<std::mutex> lock(vnc_write_mu_);
+            vnc_sock_ = static_cast<uintptr_t>(INVALID_SOCKET);
+            closesocket(s);
+        }
         for (int i = 0; i < 10 && running_.load(); ++i) Sleep(100);
     }
 }
@@ -1983,6 +2010,7 @@ void WindowStreamer::input_loop() {
                     << "input-send-event not acknowledged after retries: " << resp.substr(0, 200) << "\n";
                 continue;   // a key release follows in the queue; nothing is thrown away
             }
+            wake_vnc();
             if (!key.empty() && events.find("\"down\":false") != std::string::npos) held_keys.erase(key);
             cadence.delivered(events, now_ms());
             if (events.find("\"down\"") != std::string::npos) {

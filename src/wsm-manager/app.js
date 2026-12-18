@@ -546,6 +546,7 @@ function loadSettingsPage(name) {
       refreshUiScale();
       break;
     case "performance":
+      refreshSystemDownloads();
       refreshResources().then(refreshDisplay);
       refreshGraphics();
       break;
@@ -817,6 +818,29 @@ $("start-menu-folder-toggle").onclick = async () => {
   b.disabled = false;
   refreshStartMenuFolder();
 };
+// System-owned downloads have a separate pause control; app networking stays on.
+async function refreshSystemDownloads() {
+  const b = $("system-downloads-toggle");
+  try {
+    const r = await api("/api/settings/system-downloads");
+    if (typeof r.paused !== "boolean") throw new Error("Invalid download state");
+    b.setAttribute("aria-pressed", String(r.paused));
+    b.textContent = r.paused ? "On" : "Off";
+    b.disabled = false;
+  } catch { b.disabled = true; }
+}
+$("system-downloads-toggle").onclick = async () => {
+  const b = $("system-downloads-toggle");
+  if (b.disabled) return;
+  const paused = b.getAttribute("aria-pressed") !== "true";
+  b.disabled = true;
+  try {
+    const r = await api("/api/settings/system-downloads", { method: "POST", body: paused ? "pause" : "resume" });
+    if (!r.ok) throw new Error(r.error || "Couldn't change background download settings.");
+  } catch (e) { toast(e.message || "Couldn't change background download settings.", "bad"); }
+  await refreshSystemDownloads();
+};
+// Idle shutdown settings.
 async function refreshIdleShutdown() {
   let r;
   try { r = await api("/api/settings/idle-shutdown"); } catch { return; }

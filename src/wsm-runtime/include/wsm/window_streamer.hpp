@@ -76,6 +76,7 @@ public:
     bool desktop_visible() const noexcept { return desktop_visible_.load(); }
     std::vector<compositor::WindowSummary> desktop_app_windows() const;
     bool desktop_frame_ready() const noexcept { return desktop_frame_ready_.load(); }
+    bool apply_system_downloads_policy(bool paused, std::string& error);
     static constexpr uint32_t kDesktopWid = 0xFFFFFF02u;
     static constexpr uint64_t kDesktopId = (1ull << 40) | kDesktopWid;
 
@@ -210,7 +211,8 @@ public:
     std::string latency_json() const {
         return "{\"dump_ms\":" + std::to_string(diag_dump_ms_.load()) + ",\"input_to_frame_ms\":" + std::to_string(diag_lat_ms_.load()) + ",\"cycle_ms\":" + std::to_string(diag_cycle_ms_.load()) +
             ",\"desktop_copy_bytes\":" + std::to_string(diag_desktop_copy_bytes_.load()) +
-            ",\"desktop_partial_frames\":" + std::to_string(diag_desktop_partial_frames_.load()) + "}";
+            ",\"desktop_partial_frames\":" + std::to_string(diag_desktop_partial_frames_.load()) +
+            ",\"vnc_activity_wakes\":" + std::to_string(vnc_wakes_.load()) + "}";
     }
 private:
     mutable std::atomic<int64_t> last_activity_ms_{0};
@@ -308,6 +310,9 @@ private:
     std::mutex fb_mu_;
     // Writes to the VNC socket come from two threads (update requests, input pokes).
     std::mutex vnc_write_mu_;
+    int64_t vnc_wake_ms_ = 0; // guarded by vnc_write_mu_, as is vnc_sock_
+    void wake_vnc();
+    std::atomic<uint64_t> vnc_wakes_{0};
     std::vector<uint8_t> fb_;
     int fb_w_ = 0, fb_h_ = 0;
     int dirty_x0_ = 0x7fffffff, dirty_y0_ = 0x7fffffff, dirty_x1_ = 0, dirty_y1_ = 0;

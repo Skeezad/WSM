@@ -1638,6 +1638,30 @@ int main() {
             } else {
                 resp = http_response(400, "Bad Request", "{\"ok\":false}");
             }
+        } else if (method == "GET" && path == "/api/settings/system-downloads") {
+            const bool paused = std::filesystem::exists(wsm_root + "\\runtime\\config\\pause-system-downloads");
+            resp = http_response(200, "OK", std::string("{\"paused\":") + (paused ? "true}" : "false}"));
+        } else if (method == "POST" && path == "/api/settings/system-downloads") {
+            const auto value = extract_http_body(req);
+            if (value != "pause" && value != "resume") {
+                resp = http_response(400, "Bad Request", "{\"ok\":false}");
+            } else {
+                const bool paused = value == "pause";
+                std::string error;
+                bool ok = !streamer.watching() || streamer.apply_system_downloads_policy(paused, error);
+                if (ok) {
+                    std::error_code ec;
+                    const auto marker = wsm_root + "\\runtime\\config\\pause-system-downloads";
+                    if (paused) {
+                        std::filesystem::create_directories(wsm_root + "\\runtime\\config", ec);
+                        std::ofstream file(marker); file << "paused\n"; file.close();
+                        ok = !ec && !file.fail();
+                    } else { std::filesystem::remove(marker, ec); ok = !ec; }
+                    if (!ok) error = "Couldn't save background download settings.";
+                }
+                resp = http_response(ok ? 200 : 500, ok ? "OK" : "Internal Server Error",
+                    ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"" + json_escape_str(error) + "\"}");
+            }
         } else if (method == "GET" && path == "/api/settings/idle-shutdown") {
             MEMORYSTATUSEX ms{}; ms.dwLength = sizeof(ms);
             GlobalMemoryStatusEx(&ms);

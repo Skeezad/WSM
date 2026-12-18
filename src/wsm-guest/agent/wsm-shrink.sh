@@ -1,7 +1,6 @@
 #!/bin/zsh
 # Makes the runtime's disk image small. Runs inside macOS (runtime user, passwordless sudo).
-# 1. Deletes what a hidden runtime never needs: installer leftovers, downloaded AI/Siri models,
-#    aerial wallpapers, caches, old logs, swap/sleep images.
+# 1. Deletes installer leftovers and old logs. User assets and preferences stay intact.
 # 2. Fills the free space with zeros and deletes that file again. QEMU runs the disk with
 #    detect-zeroes=unmap, so the zeros cost nothing and mark every free block as empty; a
 #    `qemu-img convert` afterwards keeps only real data.
@@ -15,12 +14,8 @@ sudo rm -rf "/macOS Install Data" /Applications/Install\ macOS*.app "/System/Vol
 # top folder is SIP-protected and stays; everything inside it can go.
 sudo rm -rf "/System/Volumes/Data/Previous Content/"* 2>/dev/null
 sudo rm -rf /Library/Updates/* /private/var/db/softwareupdate/* 2>/dev/null
-# On-demand assets: Apple Intelligence / Siri / dictation models, voices, aerials.
-sudo rm -rf /System/Library/AssetsV2/com_apple_MobileAsset_UAF_* /System/Library/AssetsV2/com_apple_MobileAsset_Trial* \
-            /System/Library/AssetsV2/com_apple_MobileAsset_VoiceServices* /System/Library/AssetsV2/com_apple_MobileAsset_Speech* \
-            /System/Library/AssetsV2/com_apple_MobileAsset_LinguisticData* 2>/dev/null
-sudo rm -rf /private/var/MobileAsset/AssetsV2/com_apple_MobileAsset_UAF_* /private/var/MobileAsset/AssetsV2/com_apple_MobileAsset_Trial* 2>/dev/null
-sudo rm -rf "/Library/Application Support/com.apple.idleassetsd/Customer/"* 2>/dev/null
+# On-demand models, voices and wallpapers may be selected by the user. Removing
+# them breaks appearance and causes another large download on the next login.
 # Logs. Caches stay: they're small, and deleting them made macOS rebuild its font and system
 # caches at the next boot (minutes of full CPU, app launches 10 s instead of 2).
 sudo log erase --all >/dev/null 2>&1

@@ -99,5 +99,10 @@
   "Could not change desktop mode. Try again.": "تغییر حالت دسکتاپ ناموفق بود. دوباره تلاش کنید.",
   "Finish macOS setup before opening the desktop.": "پیش از باز کردن دسکتاپ، راه‌اندازی macOS را کامل کنید.",
   "Set up macOS before opening the desktop.": "پیش از باز کردن دسکتاپ، macOS را نصب کنید.",
-  "The desktop viewer is unavailable. Restart WSM and try again.": "نمایشگر دسکتاپ در دسترس نیست. WSM را دوباره راه‌اندازی و تلاش کنید."
+  "The desktop viewer is unavailable. Restart WSM and try again.": "نمایشگر دسکتاپ در دسترس نیست. WSM را دوباره راه‌اندازی و تلاش کنید.",
+  "Pause system downloads": "توقف دانلودهای پس‌زمینهٔ سیستم",
+  "Pause macOS background downloads, including speech models and system assets. Resume here when you need them. App internet access stays available.": "دانلودهای پس‌زمینهٔ macOS، از جمله مدل‌های گفتار و منابع سیستم را متوقف می‌کند. در صورت نیاز از همین‌جا ادامه دهید. اینترنت برنامه‌ها در دسترس می‌ماند.",
+  "Couldn't change background download settings.": "تغییر تنظیم دانلودهای پس‌زمینه ناموفق بود.",
+  "Couldn't apply background download settings to macOS.": "اعمال تنظیم دانلودهای پس‌زمینه در macOS ناموفق بود.",
+  "Couldn't save background download settings.": "ذخیرهٔ تنظیم دانلودهای پس‌زمینه ناموفق بود."
 }

@@ -49,6 +49,18 @@ struct WindowStreamerTestAccess {
 }
 
 #define CHECK(x) do { if (!(x)) { std::cerr << "Desktop test failed at " << __LINE__ << ": " #x "\n"; return 1; } } while (0)
+HWND own_window(const char* title) {
+    struct Search { const char* title; HWND window=nullptr; } search{title};
+    EnumWindows([](HWND window, LPARAM param)->BOOL {
+        auto& search=*reinterpret_cast<Search*>(param);
+        DWORD pid=0;GetWindowThreadProcessId(window,&pid);
+        if(pid!=GetCurrentProcessId())return TRUE;
+        char title[256]{};GetWindowTextA(window,title,sizeof(title));
+        if(std::string(title)==search.title){search.window=window;return FALSE;}
+        return TRUE;
+    },reinterpret_cast<LPARAM>(&search));
+    return search.window;
+}
 int main() {
     using namespace wsm;
     compositor::RootlessCompositor compositor;
@@ -75,7 +87,7 @@ int main() {
     app.pid=GetCurrentProcessId();app.bounds={30,70,320,240};app.visible=1;app.style_flags=1u<<3;
     CHECK(compositor.create_or_update_window(app,"WSM Fixture App"));
     HWND app_window=nullptr;
-    for(int i=0;i<100&&!app_window;++i){Sleep(10);app_window=FindWindowA("WsmRootlessWindowClass","WSM Fixture App");}
+    for(int i=0;i<100&&!app_window;++i){Sleep(10);app_window=own_window("WSM Fixture App");}
     CHECK(app_window);
     CHECK(streamer.set_desktop_visible(true));
     for(int i=0;i<100&&IsWindow(app_window);++i)Sleep(10);
@@ -88,7 +100,7 @@ int main() {
     // No QEMU, SSH, macOS installer or persistent runtime is used by this test.
     runtime::WindowStreamerTestAccess::start_frame_fixture(streamer);
     HWND hwnd=nullptr;
-    for(int i=0;i<200&&!hwnd;++i){Sleep(10);hwnd=FindWindowA("WsmRootlessWindowClass","macOS Desktop - Windows Subsystem for macOS");}
+    for(int i=0;i<200&&!hwnd;++i){Sleep(10);hwnd=own_window("macOS Desktop - Windows Subsystem for macOS");}
     CHECK(hwnd);
     CHECK(GetWindowLongPtrW(hwnd,GWL_STYLE)&WS_CAPTION);
     for(int i=0;i<200&&!streamer.desktop_frame_ready();++i)Sleep(10);
@@ -144,7 +156,7 @@ int main() {
     CHECK(!IsWindow(hwnd));
     CHECK(!streamer.desktop_visible() && streamer.window_count()==1);
     app_window=nullptr;
-    for(int i=0;i<100&&!app_window;++i){Sleep(10);app_window=FindWindowA("WsmRootlessWindowClass","WSM Fixture App");}
+    for(int i=0;i<100&&!app_window;++i){Sleep(10);app_window=own_window("WSM Fixture App");}
     CHECK(app_window);
     Sleep(100); // Let the existing asynchronous taskbar identity update complete.
     CHECK(streamer.set_desktop_visible(false));

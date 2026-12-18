@@ -12,9 +12,15 @@ The desktop viewer has native minimize, maximize and close controls. Resize it f
 
 Complete macOS setup first. Opening the desktop starts or resumes the existing runtime. The viewer uses the existing local VNC/framebuffer and QMP input paths, with no external VNC client or network exposure.
 
-Validation includes the native full-frame capture/presentation path using synthetic pixels, native controls, fullscreen, input mapping and launcher recovery tests. A real macOS desktop session has not yet been validated on this machine.
+Validation includes native synthetic 4K capture/presentation, native controls, fullscreen, input mapping and launcher recovery tests. The local macOS session has also been checked over QMP/SSH, including the actual VNC protocol, network policy and desktop profile migration. A complete interactive macOS performance and reboot-persistence test remains pending.
 
 Desktop streaming preserves VNC damage through CPU conversion and GPU upload, including at 4K. Unchanged desktops do not trigger periodic full-frame uploads, and the VNC receiver is unlocked before GPU presentation. First frames, resolution changes, mode switches and failed presentations rebuild the full opaque framebuffer. RGB screendumps remain a full-frame fallback. `/api/stream/latency` reports cumulative `desktop_copy_bytes` and `desktop_partial_frames` for diagnosis. Native desktop tests exercise a synthetic 4K framebuffer, partial updates, fullscreen controls and input mapping; timing reports are benchmarks, not macOS FPS guarantees.
+
+QMP-delivered input now also wakes VNC's adaptive refresh. A rate-limited QEMU extended release for reserved scancode zero is filtered as an unmatched key-up by QEMU's VNC keyboard state, without guest input. Active frame updates keep the refresh interval responsive; idle screens generate no periodic activity packets. `wsm_vnc_activity_tests --live` tests the real localhost server and compares idle refresh scheduling with and without the wake. Its timings describe refresh scheduling, not application rendering speed.
+
+The session observer no longer changes the wallpaper. Profile v11 migrates the old hidden Dock/widget settings once per user, keeps widget services available and leaves appearance and login-restoration preferences alone afterwards. Disk compaction preserves downloaded wallpapers, voices and models instead of deleting assets that would be downloaded again. The isolated zsh regression test is `tests/wsm-preserve-desktop-tests.sh src/wsm-guest/agent/wsm-trim.sh`.
+
+**Settings > Performance > Pause system downloads** persists per installation and applies as soon as the existing guest answers over SSH. It suspends the system-owned background URL session and disables Siri asset subscription scheduling while paused. User sessions and ordinary app networking remain available. System-managed assets, including optional speech models and downloadable fonts, wait until this control is turned off. Resume restores only subscription state changed by WSM, and no asset, queue or download database is erased.
 
 ## Local installer package
 
