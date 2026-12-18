@@ -45,6 +45,8 @@ This edition is independently published and maintained by Skeezad. It incorporat
 
 ## Getting started
 
+Windows packages are attached separately as they are published. If a release contains source only, use the [build guide](BUILD-WINDOWS.md); GitHub's automatic source ZIP is not an executable package.
+
 1. Download the Windows x64 package from [Releases](https://github.com/Skeezad/WSM/releases). Extract the portable archive to a writable folder, or run the setup executable when provided.
 2. Open `bin/WsmManager.exe`. Keep the package's folders together.
 3. Follow setup. Download macOS through WSM, choose a local Apple `InstallAssistant.pkg`, or reuse a supported verified installer image.

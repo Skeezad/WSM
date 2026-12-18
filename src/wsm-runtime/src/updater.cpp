@@ -175,6 +175,15 @@ void Updater::check_async() {
 void Updater::check_now() {
     std::string body,error;DWORD status=0;
     bool ok=get(L"https://api.github.com/repos/Skeezad/WSM/releases/latest",&body,{},4u<<20,error,status);
+    if(!ok && (status==403 || status==429 || status>=500)) {
+        // Shared public IPs can exhaust GitHub's unauthenticated API quota. The
+        // release workflow publishes the same validated schema as a static asset.
+        std::string fallback,fallback_error;DWORD fallback_status=0;
+        if(get(L"https://github.com/Skeezad/WSM/releases/latest/download/wsm-update.json",
+               &fallback,{},4u<<20,fallback_error,fallback_status)) {
+            body=std::move(fallback);error.clear();status=200;ok=true;
+        }
+    }
     auto next=state();next.error.clear();next.available=false;next.installable=false;
     if(ok)ok=parse_update_release(body,next,error);
     if(!ok){next.error=error;next.no_release=status==404;next.available=false;next.installable=false;}

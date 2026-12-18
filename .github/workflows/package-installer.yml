@@ -46,7 +46,10 @@ jobs:
           if ($lines.Count -ne 1) { throw 'A unique portable checksum is required' }
           if ((Get-FileHash "$downloads/$name" -Algorithm SHA256).Hash -ne $lines[0].Substring(0,64)) { throw 'Portable checksum mismatch' }
           Expand-Archive -LiteralPath "$downloads/$name" -DestinationPath "$downloads/stage"
-          $stage = "$downloads/stage/WSM-Studio"
+          $candidates = @("$downloads/stage/WSM-Studio", "$downloads/stage/WSM-$version-win64")
+          $roots = @($candidates | Where-Object { Test-Path -LiteralPath "$_/bin/WsmManager.exe" })
+          if ($roots.Count -ne 1) { throw 'Expected one WSM portable root in the archive' }
+          $stage = $roots[0]
           foreach ($binary in @('wsm','wsmd','WsmManager','wsmlaunch')) {
             if ((Get-Item "$stage/bin/$binary.exe").VersionInfo.ProductVersion -ne $version) { throw 'Binary version mismatch' }
           }
@@ -72,3 +75,16 @@ jobs:
           $checksum | Set-Content "dist/$name.sha256" -Encoding ascii
           gh release upload "v$env:VERSION" $asset "dist/$name.sha256" --repo "$env:GITHUB_REPOSITORY"
           if ($LASTEXITCODE) { throw 'Release upload failed; existing assets were not overwritten' }
+          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/v$env:VERSION" | ConvertFrom-Json
+          if ($LASTEXITCODE) { throw 'Could not read the published release' }
+          $installer = @($release.assets | Where-Object name -eq $name)
+          if ($installer.Count -ne 1 -or $installer[0].digest -ne ('sha256:' + (Get-FileHash $asset).Hash.ToLowerInvariant())) { throw 'Published installer checksum mismatch' }
+          $manifest = @{
+            tag_name = $release.tag_name; name = $release.name; body = $release.body
+            html_url = $release.html_url; published_at = $release.published_at
+            draft = $release.draft; prerelease = $release.prerelease
+            assets = @($installer[0])
+          }
+          $manifest | ConvertTo-Json -Depth 10 | Set-Content dist/wsm-update.json -Encoding utf8
+          gh release upload "v$env:VERSION" dist/wsm-update.json --repo "$env:GITHUB_REPOSITORY"
+          if ($LASTEXITCODE) { throw 'Could not publish the static update manifest' }
