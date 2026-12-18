@@ -29,10 +29,16 @@ struct ProvSnapshot {
     ProvState state = ProvState::Idle;
     double percent = 0;
     std::string title, detail, error;
+    std::string transfer_label;
+    uint64_t bytes_done = 0, bytes_total = 0;
+    bool transfer_network = false;
 };
 
 struct ProvPlan {
     bool reuse_installer = false;
+    bool local_package = false;
+    std::string package_path;
+    std::string installer_problem;
     bool whpx_ready = false;
     std::string whpx_problem;                // what to tell the user when !whpx_ready
     bool emulated = false;                   // arm64 PC (or REIMS_ACCEL=tcg): macOS runs emulated, slower
@@ -52,6 +58,7 @@ public:
 
     ProvPlan plan() const;                        // discovery: reusable installers, space, sizes
     bool begin(bool license_accepted, std::string& err);
+    bool select_local_package(const std::string& path, std::string& error);
     ProvSnapshot snapshot() const;
     std::string to_json() const;
     bool busy() const { return running_.load(); }

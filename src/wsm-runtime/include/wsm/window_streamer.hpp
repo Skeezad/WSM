@@ -212,7 +212,8 @@ public:
         return "{\"dump_ms\":" + std::to_string(diag_dump_ms_.load()) + ",\"input_to_frame_ms\":" + std::to_string(diag_lat_ms_.load()) + ",\"cycle_ms\":" + std::to_string(diag_cycle_ms_.load()) +
             ",\"desktop_copy_bytes\":" + std::to_string(diag_desktop_copy_bytes_.load()) +
             ",\"desktop_partial_frames\":" + std::to_string(diag_desktop_partial_frames_.load()) +
-            ",\"vnc_activity_wakes\":" + std::to_string(vnc_wakes_.load()) + "}";
+            ",\"vnc_activity_wakes\":" + std::to_string(vnc_wakes_.load()) +
+            ",\"frame_width\":" + std::to_string(diag_frame_w_.load()) + ",\"frame_height\":" + std::to_string(diag_frame_h_.load()) + "}";
     }
 private:
     mutable std::atomic<int64_t> last_activity_ms_{0};
@@ -313,6 +314,7 @@ private:
     int64_t vnc_wake_ms_ = 0; // guarded by vnc_write_mu_, as is vnc_sock_
     void wake_vnc();
     std::atomic<uint64_t> vnc_wakes_{0};
+    std::atomic<int> diag_frame_w_{0}, diag_frame_h_{0};
     std::vector<uint8_t> fb_;
     int fb_w_ = 0, fb_h_ = 0;
     int dirty_x0_ = 0x7fffffff, dirty_y0_ = 0x7fffffff, dirty_x1_ = 0, dirty_y1_ = 0;

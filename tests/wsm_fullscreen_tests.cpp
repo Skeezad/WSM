@@ -9,7 +9,20 @@
 #define CHECK(x) do { if (!(x)) { std::cerr << "Fullscreen test failed at " << __LINE__ << ": " #x "\n"; return 1; } } while (0)
 bool same_rect(RECT a, RECT b) { return EqualRect(&a, &b) != FALSE; }
 int main(int argc, char** argv) {
+    if(argc==2&&std::string(argv[1])=="--hidden-launch-parent") {
+        wchar_t self[32768]{};GetModuleFileNameW(nullptr,self,32768);
+        std::wstring command=L"\""+std::wstring(self)+L"\" --hidden-launch-child";
+        STARTUPINFOW startup{};startup.cb=sizeof(startup);startup.dwFlags=STARTF_USESHOWWINDOW;startup.wShowWindow=SW_HIDE;
+        PROCESS_INFORMATION child{};
+        CHECK(CreateProcessW(self,command.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&startup,&child));
+        const auto waited=WaitForSingleObject(child.hProcess,30000);
+        if(waited!=WAIT_OBJECT_0)TerminateProcess(child.hProcess,1);
+        DWORD result=1;GetExitCodeProcess(child.hProcess,&result);CloseHandle(child.hProcess);CloseHandle(child.hThread);
+        CHECK(waited==WAIT_OBJECT_0&&result==0);return 0;
+    }
     using namespace wsm::compositor;
+    const auto native=window_viewport(1921,1080,1920,1080,true);
+    CHECK(native.x==0 && native.y==0 && native.width==1920 && native.height==1080);
     const auto view = window_viewport(1920, 1080, 800, 600, true);
     CHECK(view.x == 240 && view.y == 0 && view.width == 1440 && view.height == 1080);
     int x = 960, y = 540;
@@ -34,6 +47,8 @@ int main(int argc, char** argv) {
     HWND hwnd = nullptr;
     for (int i = 0; i < 100 && !hwnd; ++i) { Sleep(10); hwnd = FindWindowA("WsmRootlessWindowClass", title.c_str()); }
     CHECK(hwnd != nullptr);
+    CHECK(IsWindowVisible(hwnd));
+    CHECK(AreDpiAwarenessContextsEqual(GetWindowDpiAwarenessContext(hwnd),DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2));
     std::vector<uint32_t> pixels(800 * 600, 0xffb45a1e);
     CHECK(compositor.present_bgra_frame(77, 800, 600, 800 * 4, reinterpret_cast<uint8_t*>(pixels.data())));
     RECT original{}; GetWindowRect(hwnd, &original);

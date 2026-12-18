@@ -24,6 +24,12 @@ The session observer no longer changes the wallpaper. Profile v11 migrates the o
 
 ## Local installer package
 
+Setup accepts an original `InstallAssistant.pkg` as well as a WSM image. The bundled `vendor/reims-util` importer matches the package to Apple's Intel catalog and imports it read-only with full chunk verification; it downloads Recovery and small setup components, never silently falls back to another full package. The review shows Recovery's measured size. Setup displays file bytes, file percentage and a cached read-only Recovery preview with stage-specific guidance. Existing complete images can still be reused with no macOS download.
+
+Native viewer processes now declare PerMonitorV2 DPI awareness before creating windows, align image origins to physical pixels and bypass linear filtering at 1:1 resolution. F11 gives the guest framebuffer the full monitor; fitting a 1080p desktop into a smaller window still requires resampling. The windowless VM opts out of Windows background power/timer throttling where supported. Settings icon pages are warmed at background I/O priority, capped at 64 MiB per guest boot and deferred while the guest is busy.
+
+See [BUILD-WINDOWS.md](BUILD-WINDOWS.md) for the tested source/build layout and dependencies.
+
 A manually downloaded InstallAssistant.pkg can be combined with a cached partial WSM offline image using scripts/import-local-installer.cjs. This developer helper requires the matching Apple catalog manifest, the package integrity chunklist and the pinned Apple Recovery public key. It checks the signed Recovery chunklist and every package chunk before publishing a completed offline-installer.img. It leaves both inputs untouched.
 
 The helper requires the original partial image layout and a complete Recovery in that image. It cannot build a fresh image from the package alone. The finished image must also pass reims-util offline-installer verification before use. Setup then discovers it in runtime/reims-ctl/installers and reports zero download bytes.

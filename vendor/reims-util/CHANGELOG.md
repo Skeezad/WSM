@@ -1,0 +1,21 @@
+# Changelog
+
+## Unreleased
+
+- OpenCore images no longer preset the installer's language: macOS's installer asks which
+  language to use (a VM whose NVRAM already holds one keeps it without asking), and the
+  language it puts in NVRAM survives the VM's boots. `--prev-lang en-US:0` starts it in
+  English without asking, as every image did before; another value, as `prev-lang:kbd` holds
+  it, such as `zh-Hans:252`, starts it in that language. A value that is not a language, a
+  colon and a keyboard layout's number is refused. An image that sets a language deletes that
+  NVRAM variable before it adds its own, so the image's value wins; an image that sets none
+  leaves it off the delete list.
+- OVMF's package, `edk2-ovmf-202608-1-any.pkg.tar.zst`, has a second source: the Arch Linux
+  Archive's mirror at `umea.archive.pkgbuild.com`, tried when `archive.archlinux.org` fails. On
+  2026-11-21 the archive answered nothing over IPv4 and a fresh install made no OVMF; the mirror
+  served the same file, with the pinned SHA-256. The first source now gives up after 2 failed
+  requests in a row instead of 10, so a dead host delays the download by about a minute and a
+  half.
+- When every source of the package fails, the error names each source and what it answered, and
+  says where to put the file by hand: in `~/.cache/reims-util`, where it is used if its SHA-256
+  matches the pin.

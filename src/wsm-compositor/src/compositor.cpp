@@ -235,6 +235,8 @@ struct RootlessCompositor::Impl {
         if (!entry.dcomp_visual || !entry.surface_w || !entry.surface_h) return;
         RECT client{}; GetClientRect(entry.hwnd, &client);
         const auto view = frame_view(entry, client.right, client.bottom);
+        const bool native_pixels=std::abs(view.width-entry.surface_w)<0.01f && std::abs(view.height-entry.surface_h)<0.01f;
+        entry.dcomp_visual->SetBitmapInterpolationMode(native_pixels ? DCOMPOSITION_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR : DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR);
         D2D_MATRIX_3X2_F transform{view.width / entry.surface_w, 0, 0, view.height / entry.surface_h, view.x, view.y};
         entry.dcomp_visual->SetTransform(transform);
         if ((entry.fullscreen || entry.desktop) && !entry.background_visual) {
@@ -893,6 +895,10 @@ struct RootlessCompositor::Impl {
             hwnd_to_id[hwnd] = desc.window_id;
             if (entry->visible) {
                 ShowWindow(hwnd, menu ? SW_SHOWNOACTIVATE : SW_SHOW);
+                // A background service can inherit SW_HIDE. Windows applies that
+                // startup hint to the first ShowWindow, including the first Mac
+                // viewer; an explicitly visible guest window must still appear.
+                if (!IsWindowVisible(hwnd)) ShowWindow(hwnd,SW_SHOWNOACTIVATE);
                 if (!menu) SetForegroundWindow(hwnd);
             }
             windows[desc.window_id] = std::move(entry);
@@ -983,7 +989,7 @@ bool RootlessCompositor::start(InputCallbacks callbacks, std::string& err) {
 
     std::atomic<bool> ready{false};
     impl_->pump_thread = std::thread([this, &ready]() {
-        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         WNDCLASSEXW wc{};
         wc.cbSize = sizeof(wc);
         wc.lpfnWndProc = Impl::WindowProc;

@@ -39,6 +39,17 @@ test("local installer skips transfer estimate", async () => {
   assert.doesNotMatch(ui.pane.innerHTML, /id="mbps"/);
   assert.match(ui.pane.innerHTML, /Nothing/);
 });
+test("a local Apple package shows Recovery transfer size and keeps local import explicit",async()=>{
+  const ui=await review({...plan,local_package:true,download_bytes:960530321});
+  assert.match(ui.pane.innerHTML,/Local package \+ Apple Recovery/);
+  assert.match(ui.pane.innerHTML,/960\.5 MB/);
+  assert.match(ui.pane.innerHTML,/original package stays untouched/i);
+  assert.equal(ui.buttons[0].disabled,false);
+});
+test("a missing selected package blocks install rather than silently switching to a full download",async()=>{
+  const ui=await review({...plan,installer_problem:'Package missing'});
+  assert.equal(ui.buttons[0].disabled,true);
+});
 test("invalid or unreachable plan offers retry without install", async () => {
   for (const p of [{}, new Error(), {...plan,download_bytes:0}, {...plan,free_bytes:null}]) {
     const ui = await review(p);

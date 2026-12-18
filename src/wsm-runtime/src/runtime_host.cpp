@@ -1,5 +1,6 @@
 #include "wsm/child_processes.hpp"
 #include "wsm/runtime_host.hpp"
+#include "wsm/runtime_qos.hpp"
 #include "wsm/qmp_unix.hpp"
 #include "wsm/qemu_extra_args.hpp"
 #include "wsm/process_identity.hpp"
@@ -122,6 +123,7 @@ bool RuntimeHost::resume(std::string& err) {
 bool RuntimeHost::ensure_running(std::string& err, uint64_t* took_ms) {
     auto t0 = std::chrono::steady_clock::now();
     auto done = [&] {
+        runtime_interactive_qos(static_cast<DWORD>(pid()));
         if (took_ms) *took_ms = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
         return true;
     };

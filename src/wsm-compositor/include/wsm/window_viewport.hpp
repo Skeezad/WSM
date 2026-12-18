@@ -9,7 +9,9 @@ inline WindowViewport window_viewport(int client_w, int client_h, int source_w, 
     if (!fullscreen) return {0, 0, static_cast<float>(client_w), static_cast<float>(client_h)};
     const float scale = std::min(static_cast<float>(client_w) / source_w, static_cast<float>(client_h) / source_h);
     const float w = source_w * scale, h = source_h * scale;
-    return {(client_w - w) / 2, (client_h - h) / 2, w, h};
+    // Fractional centering shifts a native-resolution image by half a pixel,
+    // making every text edge blur even though no size conversion was needed.
+    return {std::floor((client_w - w) / 2), std::floor((client_h - h) / 2), w, h};
 }
 inline bool viewport_point(WindowViewport view, int source_w, int source_h, int& x, int& y) {
     if (view.width <= 0 || view.height <= 0 || source_w <= 0 || source_h <= 0) return false;

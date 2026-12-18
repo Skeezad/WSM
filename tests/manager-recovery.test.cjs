@@ -9,7 +9,7 @@ function setup() {
   const elements = {}, timers = [], routes = [], calls = [], screens = [];
   function create() {
     return {children: [], appendChild(el) { this.children.push(el); }, remove() { this.removed = true; },
-      style: {}, classList: { contains: () => false, toggle() {}, add() {}, remove() {} },
+      style: {}, dataset: {}, setAttribute(k,v) {this[k]=v}, classList: { contains: () => false, toggle() {}, add() {}, remove() {} },
       querySelectorAll: () => [], querySelector: () => null };
   }
   const document = { createElement: create, getElementById: id => elements[id] ||= create(),
@@ -38,6 +38,21 @@ test("unreadable, rejected and offline begin requests never advance to installat
     assert.deepEqual(h.screens, []);
     assert.ok(h.elements.pane.children.length || h.elements["setup-error"]?.textContent);
   }
+});
+test("file progress shows bytes and distinguishes a local import from a network download",async()=>{
+  const h=setup();
+  h.run('updateInstallDetails({state:"downloading",transfer_label:"Recovery",bytes_done:480000000,bytes_total:960000000,transfer_network:true})');
+  assert.equal(h.elements['transfer-percent'].textContent,'50%');
+  assert.match(h.elements['transfer-bytes'].textContent,/480 MB \/ 960 MB.*Download/);
+  h.run('updateInstallDetails({state:"downloading",transfer_label:"Import",bytes_done:100,bytes_total:1000,transfer_network:false})');
+  assert.match(h.elements['transfer-bytes'].textContent,/Local verification/);
+  assert.equal(h.elements['transfer-percent'].textContent,'10%');
+});
+test("a failed setup labels its cached preview as the last frame rather than live",async()=>{
+  const h=setup();
+  h.run('updateInstallDetails({state:"failed",preview_age_ms:15000})');
+  assert.equal(h.elements['recovery-card'].hidden,false);
+  assert.equal(h.elements['preview-status'].textContent,'Last frame');
 });
 test("rapid double submit starts only one installation", async () => {
   const h = setup(), pending = deferred();

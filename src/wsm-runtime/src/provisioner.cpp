@@ -18,6 +18,7 @@
 #include "wsm/macos27.hpp"
 #include "wsm/setup_messages.hpp"
 #include "wsm/graphics_fallback.hpp"
+#include <nlohmann/json.hpp>
 
 #include <windows.h>
 
@@ -93,7 +94,7 @@ Provisioner::Provisioner(std::string root) : root_(std::move(root)) {
 Provisioner::~Provisioner() { if (worker_.joinable()) worker_.detach(); }
 
 void Provisioner::log(const std::string& line) const {
-    fs::create_directories(root_ + "\\logs");
+    std::error_code log_ec; fs::create_directories(root_ + "\\logs",log_ec);
     std::ofstream f(root_ + "\\logs\\provision.log", std::ios::app);
     SYSTEMTIME st; GetLocalTime(&st);
     char ts[32]; snprintf(ts, sizeof(ts), "%02d:%02d:%02d ", st.wHour, st.wMinute, st.wSecond);
@@ -103,6 +104,7 @@ void Provisioner::log(const std::string& line) const {
 void Provisioner::set(ProvState s, double pct, const std::string& title, const std::string& detail) {
     std::lock_guard<std::mutex> l(mu_);
     snap_.state = s; snap_.percent = pct; snap_.title = title; snap_.detail = detail;
+    if (s != ProvState::Downloading) { snap_.transfer_label.clear(); snap_.bytes_done = snap_.bytes_total = 0; }
     log(std::string("[") + prov_state_name(s) + "] " + title + (detail.empty() ? "" : " — " + detail));
 }
 
@@ -118,10 +120,16 @@ ProvSnapshot Provisioner::snapshot() const { std::lock_guard<std::mutex> l(mu_);
 
 std::string Provisioner::to_json() const {
     auto s = snapshot();
+    std::error_code preview_ec;
+    const auto preview_time=fs::last_write_time(root_ + "\\cache\\tmp\\setup-preview.bmp",preview_ec);
+    const auto preview_age=preview_ec ? -1 : std::chrono::duration_cast<std::chrono::milliseconds>(fs::file_time_type::clock::now()-preview_time).count();
     std::ostringstream o;
     o << "{\"state\":\"" << prov_state_name(s.state) << "\",\"percent\":" << s.percent
       << ",\"title\":\"" << esc(s.title) << "\",\"detail\":\"" << esc(s.detail)
-      << "\",\"error\":\"" << esc(s.error) << "\",\"busy\":" << (running_ ? "true" : "false") << "}";
+      << "\",\"error\":\"" << esc(s.error) << "\",\"busy\":" << (running_ ? "true" : "false")
+      << ",\"transfer_label\":\"" << esc(s.transfer_label) << "\",\"bytes_done\":" << s.bytes_done
+      << ",\"bytes_total\":" << s.bytes_total << ",\"transfer_network\":" << (s.transfer_network ? "true" : "false")
+      << ",\"preview_age_ms\":" << preview_age << "}";
     return o.str();
 }
 
@@ -177,8 +185,23 @@ ProvPlan Provisioner::plan() const {
             }
         }
     }
-    p.download_bytes = p.reuse_installer ? 0 : 19700000000ull;
+    uint64_t recovery_bytes = 0, package_bytes = 0;
+    try {
+        std::ifstream config(root_ + "\\runtime\\config\\installer-package.json");
+        if (config) {
+            const auto meta = nlohmann::json::parse(config);
+            p.package_path = meta.at("path").get<std::string>();
+            package_bytes = meta.at("package_bytes").get<uint64_t>();
+            recovery_bytes = meta.at("download_bytes").get<uint64_t>();
+            p.local_package = recovery_bytes > 0 && fs::is_regular_file(fs::u8path(p.package_path), ec) &&
+                              fs::file_size(fs::u8path(p.package_path), ec) == package_bytes && !ec;
+            if (p.local_package && !p.reuse_installer) p.macos_name = meta.at("macos_name").get<std::string>();
+            if (!p.local_package && !p.reuse_installer) p.installer_problem="The selected local package is missing or its size changed. Choose it again; WSM will not switch to a full download automatically.";
+        }
+    } catch (...) { p.local_package = false; p.installer_problem="The saved local package selection could not be read. Choose the package again."; }
+    p.download_bytes = p.reuse_installer ? 0 : p.local_package ? recovery_bytes : 19700000000ull;
     p.disk_needed_bytes = (p.reuse_installer ? 0 : 19700000000ull) + 40000000000ull;
+    if (p.local_package && !p.reuse_installer) p.disk_needed_bytes = package_bytes + recovery_bytes + 40000000000ull;
     const auto storage = runtime_storage_path(root_);
     p.drive = storage.root_name().string();
     ULARGE_INTEGER freeb{};
@@ -226,6 +249,31 @@ static std::string start_failure_text(const std::string& out, const std::string&
     return fallback;
 }
 
+bool Provisioner::select_local_package(const std::string& path, std::string& error) {
+    if (busy()) { error = "Stop setup before choosing another installer."; return false; }
+    std::string output;
+    if (reims("local-installer \"" + path + "\" --inspect --json", &output) != 0) {
+        error = "The package could not be matched to Apple's Intel macOS catalog. Choose the complete original InstallAssistant.pkg and check the connection.";
+        return false;
+    }
+    std::istringstream lines(output); std::string line;
+    while (std::getline(lines, line)) {
+        const auto event = nlohmann::json::parse(line, nullptr, false);
+        if (event.is_discarded() || event.value("event", "") != "done") continue;
+        try {
+            const auto& result = event.at("result");
+            nlohmann::json config = {{"path",path},{"download_bytes",result.at("download_bytes")},
+                {"package_bytes",result.at("package_bytes")},
+                {"macos_name",result.at("installer").at("title").get<std::string>() + " " + result.at("installer").at("version").get<std::string>()}};
+            fs::create_directories(root_ + "\\runtime\\config");
+            std::ofstream file(root_ + "\\runtime\\config\\installer-package.json"); file << config.dump(); file.close();
+            if (!file.fail()) return true;
+        } catch (...) { }
+    }
+    error = "WSM could not save the selected package. No installer was changed.";
+    return false;
+}
+
 int Provisioner::reims(const std::string& args, std::string* out) const {
     // Before any start: another program on the SSH port would make QEMU's forward fail (setup
     // then waited 20 minutes at 96% for a sign-in that could never connect).
@@ -237,7 +285,9 @@ int Provisioner::reims(const std::string& args, std::string* out) const {
                 log("SSH port " + std::to_string(current) + " is used by another program; using " + std::to_string(next));
         }
     }
-    std::string cmd = "\"" + reims_ctl_ + "\" " + args;
+    const bool installer_tool = args.rfind("local-installer ",0)==0 || args.rfind("offline-installer ",0)==0;
+    const std::string executable = installer_tool ? root_ + "\\cache\\cargo\\bin\\reims-util.exe" : reims_ctl_;
+    std::string cmd = "\"" + executable + "\" " + args;
     SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
     HANDLE rd = nullptr, wr = nullptr;
     CreatePipe(&rd, &wr, &sa, 0);
@@ -262,9 +312,41 @@ int Provisioner::reims(const std::string& args, std::string* out) const {
         return -1;
     }
     CloseHandle(wr);
-    std::string acc; char chunk[4096]; DWORD n = 0;
+    std::string acc, event_buffer; char chunk[4096]; DWORD n = 0;
     while (ReadFile(rd, chunk, sizeof(chunk), &n, nullptr) && n) {
         acc.append(chunk, n);
+        if (installer_tool) {
+            event_buffer.append(chunk,n);
+            size_t end;
+            while ((end=event_buffer.find('\n'))!=std::string::npos) {
+                const auto event=nlohmann::json::parse(event_buffer.substr(0,end),nullptr,false);
+                event_buffer.erase(0,end+1);
+                if (event.is_discarded() || !event.is_object()) continue;
+                std::lock_guard<std::mutex> lock(mu_);
+                if (snap_.state!=ProvState::Downloading) continue;
+                const auto kind=event.value("event","");
+                if (kind=="step") {
+                    snap_.transfer_label=event.value("message","");
+                    snap_.transfer_network=snap_.transfer_label.rfind("Downloading ",0)==0;
+                    snap_.bytes_done=snap_.bytes_total=0;
+                    snap_.detail=snap_.transfer_label;
+                } else if (kind=="progress") {
+                    snap_.bytes_done=event.value("done",uint64_t{0});
+                    snap_.bytes_total=event.contains("total")&&event["total"].is_number_unsigned()?event["total"].get<uint64_t>():0;
+                    if (snap_.bytes_total) snap_.bytes_done=std::min(snap_.bytes_done,snap_.bytes_total);
+                    if (snap_.bytes_total) {
+                        const double ratio=static_cast<double>(snap_.bytes_done)/snap_.bytes_total;
+                        const bool local=args.rfind("local-installer ",0)==0;
+                        double progress=snap_.percent;
+                        if (snap_.transfer_network) {
+                            const bool recovery=snap_.transfer_label.find("recovery")!=std::string::npos;
+                            progress=local ? 2+18*ratio : recovery ? 2+2*ratio : 4+36*ratio;
+                        } else if (snap_.transfer_label.rfind("Importing ",0)==0) progress=20+20*ratio;
+                        snap_.percent=std::max(snap_.percent,std::min(40.0,progress));
+                    }
+                }
+            }
+        }
         // Surface download progress lines ("... 41% ...") to the wizard.
         auto pct = acc.rfind('%');
         if (pct != std::string::npos && pct >= 2) {
@@ -379,7 +461,17 @@ bool Provisioner::screen_dump(std::vector<uint8_t>& rgb, int& w, int& h) const {
     if (magic != "P6" || w <= 0 || h <= 0) return false;
     rgb.resize(static_cast<size_t>(w) * h * 3);
     f.read(reinterpret_cast<char*>(rgb.data()), rgb.size());
-    return static_cast<size_t>(f.gcount()) == rgb.size();
+    if (static_cast<size_t>(f.gcount()) != rgb.size()) return false;
+    // Publish a separate cached image: the HTTP UI never competes for QMP or
+    // overwrites a Recovery frame being inspected by the installation worker.
+    std::vector<uint8_t> bmp;
+    if (wsm::core::ppm_file_to_bmp_bytes(ppm, bmp)) {
+        const auto target=fs::path(root_) / "cache" / "tmp" / "setup-preview.bmp";
+        auto temporary=target; temporary += ".tmp";
+        { std::ofstream image(temporary,std::ios::binary); image.write(reinterpret_cast<const char*>(bmp.data()),bmp.size()); }
+        MoveFileExW(temporary.c_str(),target.c_str(),MOVEFILE_REPLACE_EXISTING);
+    }
+    return true;
 }
 
 double Provisioner::screen_fraction_nonblack() const {
@@ -548,6 +640,7 @@ bool Provisioner::open_recovery_terminal() {
 bool Provisioner::step_create_runtime() {
     if (fs::exists(vm_dir_ + "\\vm.toml")) { log("reusing existing runtime definition"); return true; }
     auto p = plan();
+    if (!p.installer_problem.empty()) { fail(p.installer_problem); return false; }
     set(p.reuse_installer ? ProvState::CreatingRuntime : ProvState::Downloading, 2,
         p.reuse_installer ? "Preparing macOS" : "Downloading macOS from Apple",
         p.reuse_installer ? "Using the installer already on this PC" : "About 19.7 GB");
@@ -561,9 +654,25 @@ bool Provisioner::step_create_runtime() {
     const std::string memory_arg = std::to_string(install_mib) + "M";
     // Use the discovered image explicitly: a newer Apple catalog must not turn a
     // reusable local installer into another full macOS download.
-    const std::string source = p.reuse_installer
-        ? " --installer \"" + p.installer_path + "\""
-        : " --macos tahoe --offline";
+    if (!p.reuse_installer) {
+        const std::string folder=root_ + "\\runtime\\reims-ctl\\installers";
+        fs::create_directories(folder);
+        const auto command=p.local_package ? "local-installer \"" + p.package_path + "\"" : "offline-installer tahoe";
+        std::string result;
+        if (reims(command + " --json --output \"" + folder + "\"",&result)!=0) {
+            fail(p.local_package ? "Recovery download or local package verification failed. Your package is unchanged; WSM did not download another full installer." : "The Apple installer download failed. Downloaded data is kept for retry.");
+            return false;
+        }
+        std::istringstream lines(result); std::string line;
+        while(std::getline(lines,line)) {
+            const auto event=nlohmann::json::parse(line,nullptr,false);
+            if(!event.is_discarded()&&event.value("event","")=="done")
+                p.installer_path=event.at("result").at("image").get<std::string>();
+        }
+        if(p.installer_path.empty()) { fail("The installer tool returned no verified image."); return false; }
+        set(ProvState::CreatingRuntime,40,"Preparing macOS","Installer verified; creating the virtual machine");
+    }
+    const std::string source = " --installer \"" + p.installer_path + "\"";
     SYSTEM_INFO si{}; GetSystemInfo(&si);
     const int setup_cpus = si.dwNumberOfProcessors >= 16 ? 8 : si.dwNumberOfProcessors >= 12 ? 6 : 4;
     const int ssh_port = pick_free_ssh_port(kDefaultSshPort);
@@ -1630,7 +1739,12 @@ bool Provisioner::step_finish() {
 bool Provisioner::begin(bool license_accepted, std::string& err) {
     if (!license_accepted) { err = "Apple's license must be accepted before macOS can be installed."; return false; }
     if (running_.exchange(true)) { err = "Setup is already running."; return false; }
-    fs::create_directories(root_ + "\\runtime\\config");
+    std::error_code setup_ec;
+    fs::create_directories(root_ + "\\runtime\\config",setup_ec);
+    if (setup_ec) { running_=false; err="WSM cannot write setup settings. Choose a writable storage folder."; return false; }
+    fs::remove(root_ + "\\cache\\tmp\\setup-preview.bmp",setup_ec);
+    if (!fs::exists(root_ + "\\runtime\\config\\runtime-ready.json") && !fs::exists(vm_dir_ + "\\vm.toml"))
+        std::ofstream(root_ + "\\runtime\\config\\pause-system-downloads") << "paused\n";
     SYSTEMTIME st; GetLocalTime(&st);
     char ts[40]; snprintf(ts, sizeof(ts), "%04d-%02d-%02dT%02d:%02d:%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
     std::ofstream(root_ + "\\runtime\\config\\license-acceptance.json")
@@ -1638,7 +1752,11 @@ bool Provisioner::begin(bool license_accepted, std::string& err) {
         << "\",\"accepted_via\":\"Install in WSM setup, with the license notice and link shown above it\"}\n";
     { std::lock_guard<std::mutex> l(mu_); snap_ = {}; }
     if (worker_.joinable()) worker_.join();
-    worker_ = std::thread([this] { SetupLock lock(root_); run(); running_ = false; });
+    worker_ = std::thread([this] {
+        try { SetupLock lock(root_); run(); }
+        catch (const std::exception& e) { fail(std::string("Setup stopped safely: ")+e.what()); }
+        running_ = false;
+    });
     return true;
 }
 

@@ -52,6 +52,8 @@ function syncRail(step) {
 }
 
 async function go(step) {
+  S.viewRevision = (S.viewRevision || 0) + 1;
+  S.animationToken = (S.animationToken || 0) + 1;
   S.step = step;
   S.failureFoot = null; S.failureBox = null; S.failureError = "";
   pane.dataset.view = step;
@@ -81,8 +83,10 @@ const VIEWS = {
   },
 
   async review() {
+    const revision = S.viewRevision;
     pane.innerHTML = '<h2>Checking this PC…</h2>';
     const e = await api("/api/setup/plan");
+    if (revision !== S.viewRevision) return;
     if (!validPlan(e)) {
       pane.innerHTML = '<h2>Setup check unavailable</h2><p class="lede" role="alert">WSM could not verify download size, storage and virtualization. Check that the WSM service is running and try again.</p>';
       foot(["Check again", () => go("review"), true], ["Back", () => go("welcome")]);
@@ -91,15 +95,21 @@ const VIEWS = {
     const reuse = e.reuse_installer;
     const lowSpace = typeof e.free_bytes === "number" && e.free_bytes < (e.disk_needed_bytes || 40e9);
     const whpxUnavailable = e.whpx_ready === false;
+    const sourceUnavailable = !!e.installer_problem;
     const DRIVE_KIND = { nvme: "NVMe SSD (fast)", ssd: "SSD (fast)", hdd: "Hard disk (slow)", usb: "USB drive (slow)" };
     pane.innerHTML = `
       <h2>Ready when you are</h2>
       <p class="lede">${reuse
         ? "Everything needed is already on this PC, so nothing will be downloaded."
-        : "The runtime is downloaded directly from Apple."}</p>
+        : e.local_package ? "Your local InstallAssistant.pkg will be verified and imported. Only Recovery and small setup components are downloaded." : "Download macOS from Apple, or use an InstallAssistant.pkg already on this PC."}</p>
+      <div class="source-card ${e.local_package ? 'local-selected' : ''}">
+        <span class="source-icon" aria-hidden="true">${e.local_package ? '↳' : '↓'}</span>
+        <div><strong>${e.local_package ? 'Local package + Apple Recovery' : reuse ? 'Verified installer on this PC' : 'Choose your installation source'}</strong>
+        <p>${e.local_package ? 'The original package stays untouched. A checksum error stops setup instead of downloading another full installer.' : 'An existing Apple package avoids downloading the full macOS installer again.'}</p></div>
+      </div>
       <dl class="facts">
         <div class="fact"><dt>Runtime</dt><dd>${e.macos_name || "macOS Tahoe"}</dd></div>
-        <div class="fact"><dt>Download</dt><dd>${reuse ? "Nothing" : "≈ " + gb(e.download_bytes)}</dd></div>
+        <div class="fact"><dt>Download</dt><dd>${reuse ? "Nothing" : "≈ " + formatTransferBytes(e.download_bytes)}</dd></div>
         ${reuse ? "" : `<div class="fact"><dt><label for="mbps">Download time at</label></dt>
           <dd><select id="mbps">${[2,5,10,20,50,100,200,500,1000].map(n =>
             `<option value="${n}" ${n === (S.speed) ? "selected" : ""}>${n} Mbps</option>`).join("")}</select>
@@ -112,7 +122,8 @@ const VIEWS = {
       <p class="fine" id="storage-path"></p>
       <div class="storage-actions"><button class="btn quiet" id="choose-storage" type="button">Choose storage location…</button>
       ${e.storage_custom ? `<button class="btn quiet" id="default-storage" type="button">Use default location</button>` : ""}
-      ${reuse ? "" : `<button class="btn quiet" id="choose-installer" type="button" title="A macOS offline installer WSM downloaded before, on this PC or another one">Use an installer I already have…</button>`}
+      <button class="btn quiet" id="choose-installer" type="button" title="Choose an Apple InstallAssistant.pkg or a verified WSM installer image">${e.local_package ? 'Change local package…' : 'Use InstallAssistant.pkg / offline image…'}</button>
+      ${e.local_package ? '<button class="btn quiet" id="reset-installer" type="button">Download from Apple instead</button>' : ''}
       <button class="btn quiet" id="open-existing" type="button" title="A macOS runtime made by WSM before: moved from another PC or drive, or a backup">Open an existing runtime…</button></div>
       <p class="lede">${reuse ? "Setup usually takes about " + (e.minutes || 45) + " minutes." : "Allow extra time for installation after the download."} Keep using your PC meanwhile; keep it plugged in and awake.</p>
       <p class="fine">By selecting Install you agree to Apple's
@@ -168,14 +179,22 @@ const VIEWS = {
     const chooseInstaller = document.getElementById("choose-installer");
     if (chooseInstaller) chooseInstaller.onclick = async (event) => {
       const button = event.currentTarget; button.disabled = true;
+      button.textContent = "Checking the selected package…";
       const result = await api("/api/setup/installer", { method: "POST" });
       if (result.ok) { await go("review"); return; }
       button.disabled = false;
+      button.textContent = "Use InstallAssistant.pkg / offline image…";
       if (result.error) {
         let error = document.getElementById("storage-error");
         if (!error) { error = document.createElement("p"); error.id = "storage-error"; error.className = "err"; pane.appendChild(error); }
         error.textContent = result.error;
       }
+    };
+    const resetInstaller = document.getElementById("reset-installer");
+    if (resetInstaller) resetInstaller.onclick = async () => {
+      resetInstaller.disabled = true;
+      const result = await api("/api/setup/installer/reset", { method: "POST" });
+      if (result.ok) await go("review"); else resetInstaller.disabled = false;
     };
     document.getElementById("choose-storage").onclick = async (event) => {
       const button = event.currentTarget; button.disabled = true;
@@ -205,7 +224,11 @@ const VIEWS = {
       warning.textContent = `There isn't enough free space on ${e.drive || "this drive"}: setup needs about ${gb(e.disk_needed_bytes || 40e9)} and ${gb(e.free_bytes || 0)} is free. Free some space or choose another storage location.`;
       pane.appendChild(warning);
     }
-    foot(["Install", () => { S.accepted = true; return startInstall(); }, true, lowSpace || whpxUnavailable],
+    if (sourceUnavailable) {
+      const warning = document.createElement("div"); warning.className = "err";
+      warning.textContent = e.installer_problem; pane.appendChild(warning);
+    }
+    foot(["Install", () => { S.accepted = true; return startInstall(); }, true, lowSpace || whpxUnavailable || sourceUnavailable],
          ...(whpxUnavailable || lowSpace ? [["Check again", () => go("review")]] : []),
          ["Back", () => go("welcome")]);
   },
@@ -224,6 +247,17 @@ const VIEWS = {
         </ol>
       </div>
       <div class="detail" id="detail"></div>
+      <div class="transfer-card" id="transfer-card" hidden>
+        <div class="transfer-head"><strong id="transfer-label"></strong><span id="transfer-percent"></span></div>
+        <div class="transfer-track" role="progressbar" id="transfer-progress" aria-valuemin="0" aria-valuemax="100"><i id="transfer-fill"></i></div>
+        <p id="transfer-bytes"></p>
+      </div>
+      <section class="recovery-card" id="recovery-card" hidden>
+        <div class="transfer-head"><strong>Live installer view</strong><span class="live-dot" id="preview-status">Live</span></div>
+        <div class="recovery-screen"><img id="recovery-preview" alt="Current macOS installer screen" hidden><p id="preview-placeholder">Waiting for the installer display…</p></div>
+        <p id="recovery-guide"></p>
+        <small>WSM handles Recovery automatically. Restarts and temporary black screens are expected. If setup reports an error, keep this screen and save a diagnostic report before retrying.</small>
+      </section>
       <div id="err"></div>`;
     S.shown = 0;
     poll();
@@ -248,10 +282,11 @@ const VIEWS = {
 // The checklist the ring walks through; "at" is the overall percent where each phase starts.
 const PHASES = [
   { name: "Preparing this PC", at: 0 },
-  { name: "Getting macOS", at: 8 },
-  { name: "Installing macOS", at: 30 },
-  { name: "First start", at: 75 },
-  { name: "Finishing touches", at: 92 },
+  { name: "Download and verification", at: 2 },
+  { name: "Recovery setup", at: 42 },
+  { name: "Installing macOS", at: 58 },
+  { name: "First start", at: 93 },
+  { name: "Finishing touches", at: 97 },
 ];
 
 let submitting = false;
@@ -287,8 +322,10 @@ async function startInstall(retryBox = null) {
 function animatePercent(to) {
   const el = document.getElementById("pct"); if (!el) return;
   const from = S.shown;
-  const t0 = performance.now(), dur = reduceMotion ? 0 : 900;
+  const token = S.animationToken = (S.animationToken || 0) + 1;
+  const t0 = performance.now(), dur = reduceMotion ? 0 : 300;
   const step = (t) => {
+    if (token !== S.animationToken || document.getElementById("pct") !== el) return;
     if (document.getElementById("ring")?.classList.contains("indeterminate")) return;
     const k = dur ? Math.min(1, (t - t0) / dur) : 1;
     const v = Math.round(from + (to - from) * (1 - Math.pow(1 - k, 3)));
@@ -301,7 +338,9 @@ function animatePercent(to) {
 
 async function poll() {
   clearTimeout(S.timer);
+  const revision = S.viewRevision;
   const s = await api("/api/setup/progress");
+  if (revision !== S.viewRevision) return;
   const ring = document.getElementById("ring"); if (!ring) return;
   if (!s.state || s.state === "unknown") {
     document.getElementById("eta").textContent = "Reconnecting…";
@@ -309,16 +348,17 @@ async function poll() {
     S.timer = setTimeout(poll, 3000);
     return;
   }
-  const pct = Math.max(1, Math.min(100, Math.round(s.percent || 0)));
+  const pct = Math.max(S.shown || 0, Math.max(1, Math.min(100, Math.round(s.percent || 0))));
   // Download progress belongs to individual files; copy progress is estimated from time.
   // Neither is a truthful percentage of the whole installation.
-  const indeterminate = s.state === "downloading" || s.state === "copying";
+  const indeterminate = (s.state === "downloading" && !s.bytes_total) || s.state === "copying";
   ring.classList.toggle("indeterminate", indeterminate);
   ring.style.strokeDashoffset = indeterminate ? "390" : String(534 * (1 - pct / 100));
   if (indeterminate) document.getElementById("pct").textContent = "…";
   else animatePercent(pct);
   document.getElementById("eta").textContent = s.title || "Working";
   document.getElementById("detail").textContent = s.detail || "";
+  updateInstallDetails(s);
   // Recovery and first-run choices are handled automatically by the runtime.
   const phasePct = s.state === "downloading" ? 8 : s.state === "installing" ? 58 : s.state === "first_boot" ? 93 : s.state === "finishing" ? 97 : pct;
   document.querySelectorAll("#phases li").forEach((li, i, all) => {
@@ -355,6 +395,47 @@ async function poll() {
   }
   if (s.state === "ready") { setTimeout(() => go("done"), 700); return; }
   S.timer = setTimeout(poll, 2000);
+}
+
+function updateInstallDetails(s) {
+  const card = document.getElementById("transfer-card");
+  if (card) {
+    const known = Number.isSafeInteger(s.bytes_total) && s.bytes_total > 0 && Number.isSafeInteger(s.bytes_done);
+    card.hidden = !known;
+    if (known) {
+      const done = Math.max(0, Math.min(s.bytes_done, s.bytes_total));
+      const percent = Math.floor(done / s.bytes_total * 100);
+      document.getElementById("transfer-label").textContent = s.transfer_label || "Current file";
+      document.getElementById("transfer-percent").textContent = percent + "%";
+      document.getElementById("transfer-fill").style.width = percent + "%";
+      document.getElementById("transfer-progress").setAttribute("aria-valuenow", String(percent));
+      document.getElementById("transfer-bytes").textContent = formatTransferBytes(done) + " / " + formatTransferBytes(s.bytes_total) + (s.transfer_network ? " · Download" : " · Local verification / import");
+    }
+  }
+  const recovery = document.getElementById("recovery-card");
+  if (!recovery) return;
+  const visible = ["booting","disk","copying","installing","first_boot","finishing","failed"].includes(s.state);
+  recovery.hidden = !visible;
+  if (!visible) return;
+  document.getElementById("preview-status").textContent = s.state === "failed" || s.preview_age_ms > 10000 ? "Last frame" : "Live";
+  const guides = {
+    booting: "Starting Recovery. If a language chooser appears, WSM selects it and opens Terminal automatically.",
+    disk: "Preparing only the virtual macOS disk. Do not select or erase a different disk in Recovery.",
+    copying: "Verifying and preparing the installer on the virtual disk. Large local packages can take several minutes.",
+    installing: "macOS is installing. Several restarts are normal; progress can stay at one stage while files are expanded.",
+    first_boot: "The first login takes longer. WSM is preparing the account and completing Apple's setup screens.",
+    finishing: "Connecting the desktop and finishing application integration.",
+    failed: "Setup needs attention. Read the error below, save diagnostics, then retry. Your local package is preserved."
+  };
+  document.getElementById("recovery-guide").textContent = guides[s.state];
+  const image = document.getElementById("recovery-preview");
+  const placeholder = document.getElementById("preview-placeholder");
+  image.onerror = () => { if (!image.dataset.loaded) { image.hidden = true; placeholder.hidden = false; } };
+  image.onload = () => { image.dataset.loaded = "true"; image.hidden = false; placeholder.hidden = true; };
+  image.src = API + "/api/setup/preview.bmp?t=" + Date.now();
+}
+function formatTransferBytes(bytes) {
+  return bytes >= 1e9 ? Number((bytes / 1e9).toFixed(2)) + " GB" : Number((bytes / 1e6).toFixed(1)) + " MB";
 }
 
 async function resumeSetup() {

@@ -137,5 +137,5 @@ function main(){
   console.log("Verified offline installer ready: "+output);
  }finally{fs.closeSync(input);if(dest!==undefined)fs.closeSync(dest);}
 }
-module.exports={read,partitions,fatFiles,listBytes,parseList,verify};
+module.exports={read,partitions,hfsFile,fatFiles,listBytes,parseList,verify};
 if(require.main===module){try{main()}catch(e){console.error(e.message);process.exitCode=1}}

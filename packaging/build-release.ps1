@@ -51,7 +51,10 @@ foreach ($d in 'agent', 'provision', 'macos27') {
 
 # 2. The runtime owner.
 New-Item -ItemType Directory -Force -Path "$stage\cache\cargo\bin" | Out-Null
-foreach ($exe in 'reims-ctl.exe', 'reims-util.exe') { Copy-Item (Join-Path $root "cache\cargo\bin\$exe") "$stage\cache\cargo\bin\" -Force }
+Copy-Item (Join-Path $root 'cache\cargo\bin\reims-ctl.exe') "$stage\cache\cargo\bin\" -Force
+$localUtil = Join-Path $root 'vendor\reims-util\target\release\reims-util.exe'
+if (-not (Test-Path -LiteralPath $localUtil)) { throw 'Build the bundled local-package importer first: cargo build --manifest-path vendor/reims-util/Cargo.toml --release --locked' }
+Copy-Item -LiteralPath $localUtil -Destination "$stage\cache\cargo\bin\reims-util.exe" -Force
 Copy-Dir (Join-Path $root 'runtime\reims-ctl\prebuilt') "$stage\runtime\reims-ctl\prebuilt"
 
 # 3. QEMU, as a real folder (reims-ctl loads qemu\current\bin\qemu-system-x86_64.exe).

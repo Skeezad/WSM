@@ -14,6 +14,7 @@ add_library(wsm-appman STATIC
 )
 target_include_directories(wsm-appman PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${PROJECT_SOURCE_DIR}/third_party"
 )
 target_link_libraries(wsm-appman PUBLIC
     wsm-core
@@ -75,4 +76,7 @@ add_custom_target(wsm_icon_res DEPENDS "${WSM_RES}")
 foreach(t wsm wsmd WsmManager wsmlaunch)
     add_dependencies(${t} wsm_icon_res)
     target_link_options(${t} PRIVATE "${WSM_RES}")
+    if(MSVC)
+        target_link_options(${t} PRIVATE "/MANIFEST:EMBED" "/MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/hidpi.manifest")
+    endif()
 endforeach()

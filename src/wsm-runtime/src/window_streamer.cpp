@@ -899,6 +899,8 @@ void WindowStreamer::watch_loop() {
                                 std::string out;
                                 int trc = guest_exec("zsh ~/Library/Caches/WSM/wsm-trim.sh", &out, 120000);
                                 trim_report_ = out;
+                                if (copy_to_guest(root_ + "\\src\\wsm-guest\\agent\\wsm-warm-settings.sh", "Library/Caches/WSM/wsm-warm-settings.sh"))
+                                    guest_exec("(nohup taskpolicy -b zsh ~/Library/Caches/WSM/wsm-warm-settings.sh </dev/null >/dev/null 2>&1 &)",nullptr,15000);
                                 prewarm_apps();
                                 mount_share();
                                 // After the first app launch has had the disk to itself.
@@ -1614,6 +1616,7 @@ void WindowStreamer::capture_loop() {
             dx0 = 0; dy0 = 0; dx1 = fw; dy1 = fh;
         }
 
+        diag_frame_w_.store(fw); diag_frame_h_.store(fh);
         int sw, sh;
         { std::lock_guard<std::mutex> lk(mu_); sw = screen_w_; sh = screen_h_; }
         double sx = static_cast<double>(fw) / sw, sy = static_cast<double>(fh) / sh;

@@ -203,9 +203,10 @@ std::string pick_installer_file() {
         const HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         IFileOpenDialog* picker = nullptr;
         if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&picker)))) {
-            const COMDLG_FILTERSPEC types[] = {{L"macOS offline installer (*-offline-installer.img)", L"*-offline-installer.img"},
-                                               {L"Disk images (*.img)", L"*.img"}};
-            picker->SetFileTypes(2, types);
+            const COMDLG_FILTERSPEC types[] = {{L"Apple installer or WSM image", L"*.pkg;*-offline-installer.img"},
+                                               {L"Apple InstallAssistant package (*.pkg)", L"*.pkg"},
+                                               {L"WSM offline installer (*.img)", L"*.img"}};
+            picker->SetFileTypes(3, types);
             picker->SetOptions(FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_NOCHANGEDIR);
             picker->SetTitle(L"Choose a macOS offline installer");
             if (SUCCEEDED(picker->Show(FindWindowW(L"WsmNativeManagerWindow", nullptr)))) {
@@ -707,6 +708,7 @@ std::pair<int, int> runtime_size() {
 }
 
 int main() {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     SetConsoleCtrlHandler(console_ctrl_handler, TRUE);
     if (!wsm::runtime::initialize_child_processes()) return 1;
 
@@ -1361,6 +1363,8 @@ int main() {
             const auto storage_utf8 = wsm::runtime::runtime_storage_path(wsm_root).u8string();
             std::ostringstream o;
             o << "{\"reuse_installer\":" << (p.reuse_installer ? "true" : "false")
+              << ",\"local_package\":" << (p.local_package ? "true" : "false")
+              << ",\"installer_problem\":\"" << json_escape_str(p.installer_problem) << "\""
               << ",\"whpx_ready\":" << (p.whpx_ready ? "true" : "false")
               << ",\"whpx_problem\":\"" << json_escape_str(p.whpx_problem) << "\""
               << ",\"emulated\":" << (p.emulated ? "true" : "false")
@@ -1418,6 +1422,9 @@ int main() {
                 const auto file = std::filesystem::u8path(selected);
                 if (selected.empty()) {
                     resp = http_response(200, "OK", "{\"ok\":false,\"cancelled\":true}");
+                } else if (file.extension()==L".pkg" || file.extension()==L".PKG") {
+                    if (provisioner.select_local_package(selected,error))
+                        resp = http_response(200,"OK","{\"ok\":true}");
                 } else if (!wsm::runtime::usable_installer_name([&] { const auto u = file.filename().u8string(); return std::string(u.begin(), u.end()); }())) {
                     error = "That isn't a macOS offline installer made by WSM (its name looks like macOS-Tahoe-26.7.3-25G342-offline-installer.img).";
                 } else if (std::filesystem::file_size(file, ec) <= 10ull * 1000 * 1000 * 1000 || ec) {
@@ -1427,6 +1434,7 @@ int main() {
                     error = "WSM can't use a file whose folder names have characters Windows doesn't support for older programs. "
                             "Move the installer to a folder with a plain name, such as C:\\WSM-Installers, and choose it there.";
                 } else {
+                    std::filesystem::remove(wsm_root + "\\runtime\\config\\installer-package.json",ec);
                     std::ofstream(wsm_root + "\\runtime\\config\\installer-path.txt", std::ios::binary | std::ios::trunc) << selected << "\n";
                     resp = http_response(200, "OK", "{\"ok\":true}");
                 }
@@ -1439,6 +1447,19 @@ int main() {
             else if (wsm::runtime::reset_runtime_storage(wsm_root, error))
                 resp = http_response(200, "OK", "{\"ok\":true}");
             if (!error.empty()) resp = http_response(409, "Conflict", "{\"ok\":false,\"error\":\"" + json_escape_str(error) + "\"}");
+        } else if (method == "GET" && path == "/api/setup/preview.bmp") {
+            std::ifstream file(wsm_root + "\\cache\\tmp\\setup-preview.bmp",std::ios::binary);
+            const std::string bytes((std::istreambuf_iterator<char>(file)),{});
+            resp = bytes.empty() ? http_response(404,"Not Found","No installer frame yet","text/plain") :
+                                  http_response(200,"OK",bytes,"image/bmp");
+        } else if (method == "POST" && path == "/api/setup/installer/reset") {
+            if (provisioner.busy()) resp=http_response(409,"Conflict","{\"ok\":false}");
+            else {
+                std::error_code ec;
+                std::filesystem::remove(wsm_root + "\\runtime\\config\\installer-package.json",ec);
+                std::filesystem::remove(wsm_root + "\\runtime\\config\\installer-path.txt",ec);
+                resp=http_response(ec?500:200,ec?"Error":"OK",ec?"{\"ok\":false}":"{\"ok\":true}");
+            }
         } else if (method == "GET" && path == "/api/setup/progress") {
             resp = http_response(200, "OK", provisioner.to_json());
         } else if (method == "POST" && path == "/api/setup/begin") {
