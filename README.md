@@ -1,107 +1,142 @@
-# WSM 1.0.0
+<div align="center">
 
-Windows Subsystem for macOS · Local development edition by Skeezad
+<img src="assets/brand/wsm-256.png" width="88" alt="WSM logo" />
 
-Application launches use a dedicated reusable SSH channel and a coalescing worker queue. Slow guest startup and Xcode component preparation no longer occupy the HTTP request loop. The UI observes guest windows at 250 ms intervals while launching, reports worker errors and keeps status polls from overlapping. A verified GUI session can open a known app path directly with the GUI-bootstrap command as a fallback. Recent foreground apps are recorded locally and their executable pages can be warmed at background priority with a 64 MiB total cap; no app is started hidden.
+# WSM
+### Windows Subsystem for macOS
 
-The interactive channel uses a one-shot high-resolution wait while a command is pending, avoiding the roughly 15.6 ms rounding measured with an ordinary short Windows wait. `wsm_launch_pipeline_tests --guest <WSM folder>` measures the warm channel and an existing Calculator dispatch; this is a command-delivery measurement, not a cold application-start guarantee.
+**Your Mac apps. Your Windows workspace.**
 
-Modified from the 0.2.8 source snapshot (24395b0). See [NOTICE](NOTICE) for attribution. This source tree contains no Apple installer. No builds have been released. WSM self-updates are disabled for local development.
+Developed, redesigned and maintained by **[Skeezad](https://github.com/Skeezad)**.
 
-## Mac desktop
+[![Version](https://img.shields.io/badge/version-1.0.0-57dcd3?style=flat-square)](CHANGELOG.md)
+[![Windows](https://img.shields.io/badge/Windows-x64-4488ee?style=flat-square)](#requirements)
+[![License](https://img.shields.io/badge/license-Apache--2.0-8ca6c8?style=flat-square)](LICENSE)
+[![Build](https://github.com/Skeezad/WSM/actions/workflows/ci.yml/badge.svg)](https://github.com/Skeezad/WSM/actions/workflows/ci.yml)
 
-Use **Mac desktop** in the launcher to open the full macOS display, including Finder, the Dock and the menu bar. The same installed macOS session is used. App windows are hidden on Windows while the desktop is open. **Back to app windows**, or closing the desktop viewer, restores the separate app windows without shutting down macOS.
+[**Downloads**](https://github.com/Skeezad/WSM/releases) · [**Getting started**](#getting-started) · [**فارسی**](README.fa.md) · [**Build from source**](BUILD-WINDOWS.md) · [**Report a bug**](https://github.com/Skeezad/WSM/issues/new/choose)
 
-The desktop viewer has native minimize, maximize and close controls. Resize it freely. F11 or Alt+Enter toggles fullscreen, and Escape leaves fullscreen. Input follows the aspect-fitted image. The viewer keeps macOS active while open.
+<img src="docs/images/hero.svg" alt="WSM — one workspace, two worlds" width="100%" />
 
-Complete macOS setup first. Opening the desktop starts or resumes the existing runtime. The viewer uses the existing local VNC/framebuffer and QMP input paths, with no external VNC client or network exposure.
+</div>
 
-Validation includes native synthetic 4K capture/presentation, native controls, fullscreen, input mapping and launcher recovery tests. The local macOS session has also been checked over QMP/SSH, including the actual VNC protocol, network policy and desktop profile migration. A complete interactive macOS performance and reboot-persistence test remains pending.
+WSM manages a macOS virtual machine and connects its desktop and applications to Windows. Open the full **Mac desktop** or work with individual Mac app windows, search your library, share files and manage the runtime from one launcher.
 
-Desktop streaming preserves VNC damage through CPU conversion and GPU upload, including at 4K. Unchanged desktops do not trigger periodic full-frame uploads, and the VNC receiver is unlocked before GPU presentation. First frames, resolution changes, mode switches and failed presentations rebuild the full opaque framebuffer. RGB screendumps remain a full-frame fallback. `/api/stream/latency` reports cumulative `desktop_copy_bytes` and `desktop_partial_frames` for diagnosis. Native desktop tests exercise a synthetic 4K framebuffer, partial updates, fullscreen controls and input mapping; timing reports are benchmarks, not macOS FPS guarantees.
+This edition is independently published and maintained by Skeezad. It incorporates existing open-source WSM and other upstream components; their authorship and licenses are preserved in [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-QMP-delivered input now also wakes VNC's adaptive refresh. A rate-limited QEMU extended release for reserved scancode zero is filtered as an unmatched key-up by QEMU's VNC keyboard state, without guest input. Active frame updates keep the refresh interval responsive; idle screens generate no periodic activity packets. `wsm_vnc_activity_tests --live` tests the real localhost server and compares idle refresh scheduling with and without the wake. Its timings describe refresh scheduling, not application rendering speed.
+## A workspace that stays out of your way
 
-The session observer no longer changes the wallpaper. Profile v11 migrates the old hidden Dock/widget settings once per user, keeps widget services available and leaves appearance and login-restoration preferences alone afterwards. Disk compaction preserves downloaded wallpapers, voices and models instead of deleting assets that would be downloaded again. The isolated zsh regression test is `tests/wsm-preserve-desktop-tests.sh src/wsm-guest/agent/wsm-trim.sh`.
+![WSM application library](docs/images/library.png)
 
-**Settings > Performance > Pause system downloads** persists per installation and applies as soon as the existing guest answers over SSH. It suspends the system-owned background URL session and disables Siri asset subscription scheduling while paused. User sessions and ordinary app networking remain available. System-managed assets, including optional speech models and downloadable fonts, wait until this control is turned off. Resume restores only subscription state changed by WSM, and no asset, queue or download database is erased.
+*Actual WSM interface with demonstration library data and illustrative icons. Screenshots do not expose a personal VM.*
 
-## Local installer package
+| Feature | What you get |
+| --- | --- |
+| **Full Mac desktop** | Finder, Dock and menu bar in a native viewer. F11 or Alt+Enter enters fullscreen; Escape returns. |
+| **Individual app windows** | Launch Mac apps from the library and integrate supported applications with Windows. |
+| **Focused launcher** | Grid/list views, Ctrl+K search, running-app filter and system-app browser. |
+| **Local package setup** | Reuse an original `InstallAssistant.pkg`; fetch Recovery and small setup components instead of the full package again. |
+| **Guided installation** | Transfer sizes, percentages, stage guidance and a cached Recovery preview. |
+| **Responsive streaming** | Partial framebuffer updates, native DPI handling and a foreground command connection dedicated to app launches. |
+| **Desktop preferences** | Wallpaper, Dock and widget preferences are preserved by the current guest profile. |
+| **Network control** | Pause optional system background downloads while ordinary user app networking remains available. |
+| **Persian and more** | 13 interface languages, including Persian with RTL layout. Translation coverage varies by language. |
+| **Opt-in updates** | New-version notification, release notes, download progress and SHA-256 verification before an installer runs. |
 
-Setup accepts an original `InstallAssistant.pkg` as well as a WSM image. The bundled `vendor/reims-util` importer matches the package to Apple's Intel catalog and imports it read-only with full chunk verification; it downloads Recovery and small setup components, never silently falls back to another full package. The review shows Recovery's measured size. Setup displays file bytes, file percentage and a cached read-only Recovery preview with stage-specific guidance. Existing complete images can still be reused with no macOS download.
+## Getting started
 
-Native viewer processes now declare PerMonitorV2 DPI awareness before creating windows, align image origins to physical pixels and bypass linear filtering at 1:1 resolution. F11 gives the guest framebuffer the full monitor; fitting a 1080p desktop into a smaller window still requires resampling. The windowless VM opts out of Windows background power/timer throttling where supported. Settings icon pages are warmed at background I/O priority, capped at 64 MiB per guest boot and deferred while the guest is busy.
+1. Download the Windows x64 package from [Releases](https://github.com/Skeezad/WSM/releases). Extract the portable archive to a writable folder, or run the setup executable when provided.
+2. Open `bin/WsmManager.exe`. Keep the package's folders together.
+3. Follow setup. Download macOS through WSM, choose a local Apple `InstallAssistant.pkg`, or reuse a supported verified installer image.
+4. Review the measured download/storage requirements and complete installation. Recovery and first boot can take time and restart several times.
+5. Choose **Mac desktop**, or open an app from your library.
 
-See [BUILD-WINDOWS.md](BUILD-WINDOWS.md) for the tested source/build layout and dependencies.
+**Already have macOS in WSM?** Keep your existing installation folder and its runtime. Close WSM completely before manually replacing program files. Do not copy someone else's VM, passwords or SSH keys into your installation.
 
-A manually downloaded InstallAssistant.pkg can be combined with a cached partial WSM offline image using scripts/import-local-installer.cjs. This developer helper requires the matching Apple catalog manifest, the package integrity chunklist and the pinned Apple Recovery public key. It checks the signed Recovery chunklist and every package chunk before publishing a completed offline-installer.img. It leaves both inputs untouched.
+### Requirements
 
-The helper requires the original partial image layout and a complete Recovery in that image. It cannot build a fresh image from the package alone. The finished image must also pass reims-util offline-installer verification before use. Setup then discovers it in runtime/reims-ctl/installers and reports zero download bytes.
+- **Windows 10/11 x64**, firmware virtualization and **Windows Hypervisor Platform** for hardware acceleration. Setup checks the host configuration.
+- Microsoft **WebView2 Runtime** for the launcher.
+- An **SSD** and sufficient free storage for the installer, VM and your apps. The setup review reports the selected installation's required bytes.
+- Enough host memory for both Windows and the configured macOS guest. Leave memory and CPU capacity for Windows.
+- Internet for Apple's metadata, Recovery and setup components, even when importing a local package. Download size depends on the selected source and cached files.
 
-## Studio interface
+The published native package targets x64. Windows on ARM and the macOS 27 builder are experimental paths. Application compatibility and GPU features depend on the guest OS, drivers and upstream translation stack.
 
-Use Ctrl+K to search library tiles. Switch between grid and list using the icon above the library. Running filters the library by open app windows. The System Apps shortcut opens the full system folder. The source icon and Windows variants live in assets/brand.
+## Bring your own Apple package
 
-## Setup review changes
+![Local package setup](docs/images/setup.png)
 
-- Choose a connection speed to estimate transfer time before installing. The calculation uses decimal Mbps at constant throughput. Installation and network overhead take extra time.
-- Retry unavailable setup checks or refresh free space after clearing a drive. Incomplete plans no longer enable installation.
-- Cancelling a storage or installer selection leaves its button usable.
+*Setup review with demonstration metadata. Real download sizes and free space are measured on your PC.*
 
-## Recovery and runtime changes
+Choose **InstallAssistant.pkg or offline image** during setup. The bundled importer matches a supported Intel package against Apple's catalog, reads it without modifying it and verifies its chunks while preparing the installation. A failed integrity check stops the operation instead of silently downloading another full package.
 
-- Setup checks the active job after a lost response and keeps retry controls available if the request fails.
-- The library keeps the most recent valid list during outages. Slow status requests no longer compete with every timer tick.
-- Runtime removal requires a stopped VM and delegates cleanup to reims-ctl. It no longer stops unrelated QEMU processes or erases files after a failed command.
+A local package still needs Recovery and small components unless the supported complete image is already available. See [the build and setup guide](BUILD-WINDOWS.md).
 
-Run the local tests with Node.js 22+ using `node --test tests/*.test.cjs`. They simulate service responses and DOM events and statically check the removal handler. Native Windows and macOS validation is still pending.
+## Updates with your permission
 
-## How it works
+![Release notes and opt-in update dialog](docs/images/updates.png)
 
-WSM prepares and starts macOS in the background, then connects its applications to the Windows desktop. The background service tracks Mac windows and delivers their contents and input to individual Windows windows. WSM Manager provides setup, the app library and settings; services inside macOS handle application integration and shared resources. QEMU and the graphics stack provide the underlying runtime, with Windows Hypervisor Platform acceleration on supported x64 PCs and software CPU emulation on Windows on ARM.
+*The screenshot demonstrates a future version; it is not an announcement of a published 1.1.0 build.*
 
-```text
-Windows desktop & WSM Manager
-        ↓
-Host service & window compositor
-        ↓
-Managed macOS runtime & integration services
-        ↓
-macOS applications
+WSM checks the latest stable release in **Skeezad/WSM** after startup and then daily while running. A newer version shows its release notes. Choose **Later** to dismiss that version, or **Download & update** when ready. Reopen notes from the banner or **Settings → Updates**.
+
+Save your work and shut down macOS in Settings first. WSM downloads the update in the background, checks its exact size and GitHub's published SHA-256 digest, then hands off to the installer. Installation replaces program files and reopens WSM; the existing macOS disk and settings are retained. Prereleases and draft releases are ignored. WSM never installs an update automatically.
+
+Maintainers: publish an uploaded **`WSM-Setup-X.Y.Z.exe`** asset on a stable **`vX.Y.Z`** release. ZIP-only or checksum-missing releases can show notes but cannot be installed in-app. See [the release/update contract](docs/UPDATES.md).
+
+## Under the hood
+
+```mermaid
+flowchart LR
+    A[WSM Manager: library, setup, updates] --> B[Local host service]
+    B --> C[Managed macOS runtime]
+    C --> D[Guest integration]
+    D --> E[Native Windows desktop or app viewer]
+    E --> B
 ```
 
-## Project structure
+The launcher communicates with a loopback-only host service. QEMU and the graphics/runtime components run macOS; guest services provide window discovery, app commands and integration. The compositor maps frames and input into native Windows windows.
 
-- `src/wsm-core` — host checks and runtime management.
-- `src/wsm-runtime` — background service, app management, setup and streaming.
-- `src/wsm-compositor` — Windows window composition.
-- `src/wsm-manager` — setup wizard and app library interface.
-- `src/wsm-guest` and `src/wsm-guest-agent` — guest-side scripts and integration.
-- `src/wsm-services` and `src/wsm-proto` — services and shared protocol definitions.
-- `tests` — core tests; `packaging` — release packaging.
+Recent foreground apps can have a bounded portion of their executable data warmed at background priority. Launch requests use a persistent foreground channel and asynchronous status reporting. Partial VNC damage is carried through conversion and GPU upload; idle desktops avoid periodic full-frame copies. These reduce host-side overhead; cold macOS app/framework/shader initialization can still take time.
 
-## Building from source
+| Directory | Purpose |
+| --- | --- |
+| `src/wsm-manager` | Launcher, setup, settings, localization and update UI |
+| `src/wsm-runtime` | Host daemon, app launch pipeline, runtime control and updater |
+| `src/wsm-compositor` | Native Windows windows, rendering and input |
+| `src/wsm-core`, `src/wsm-services`, `src/wsm-proto` | Host checks, services and protocol |
+| `src/wsm-guest`, `src/wsm-guest-agent` | Guest provisioning and integration |
+| `vendor/reims-util` | Pinned local-package importer and its original licenses |
+| `packaging` | Release staging, Inno Setup installer and runtime patches |
+| `tests` | Native and JavaScript regression tests |
 
-The native components use C++20, CMake, MSVC and WebView2. Extract the Microsoft.Web.WebView2 SDK into `third_party/webview2`, or configure `-DWSM_WEBVIEW2_DIR=<SDK directory>`. The Windows CI workflow documents a pinned SDK version and builds the native targets with selected headless tests. Release packaging additionally needs the prepared runtime binaries and firmware; CI does not prove that real macOS installation or app/device workflows work.
+## Build and validate
 
-What you need:
-
-- Visual Studio 2022 or later (or its Build Tools) with **Desktop development with C++** (MSVC v143 or later and a Windows 10/11 SDK);
-- CMake 3.25 or later;
-- the Microsoft.Web.WebView2 NuGet package, at the version `.github/workflows/ci.yml` pins, extracted into `third_party/webview2`.
+Read [BUILD-WINDOWS.md](BUILD-WINDOWS.md) for SDK versions and runtime packaging inputs. Native components use **C++20, MSVC and CMake**; the bundled package importer uses **Rust**. Building the C++ targets alone does not produce a complete runtime distribution.
 
 ```powershell
-cmake -S . -B build/native -G "Visual Studio 17 2022" -A x64
-cmake --build build/native --config Release --parallel
-ctest --test-dir build/native -C Release --output-on-failure -E wsm_runtime_storage_tests
+cmake -S . -B build/native -G "Visual Studio 17 2022" -A x64 -DWSM_WEBVIEW2_DIR=C:/SDK/WebView2
+cmake --build build/native --config Release --parallel 3
+ctest --test-dir build/native -C Release --output-on-failure
+node --test tests/*.test.cjs
+cargo build --manifest-path vendor/reims-util/Cargo.toml --release --locked
+cargo test --manifest-path vendor/reims-util/Cargo.toml --locked
 ```
 
-The tests use `%TEMP%`, so they run from any folder and drive. `wsm_runtime_storage_tests` makes junctions on other drives and is left out above. `scripts/build-reims-vgpu.ps1` builds the GPU runtime in `<WSM folder>\upstream\reims-vgpu` with the portable MSYS2 toolchain in `<WSM folder>\toolchains\msys64`; it takes the WSM folder from its own location, or from `%WSM_ROOT%`.
+Local validation covers 19 native suites and 48 JavaScript tests. The update dialog was also checked in an isolated real browser with demonstration responses. Previous package-import validation verified a real Apple package and Recovery; a clean install on a second PC and a full production self-update remain separate end-to-end checks. Details: [validation record](docs/VALIDATION-STUDIO.md).
 
-## License and attribution
+## Contributing and support
 
-Original WSM code and documentation are licensed under [Apache-2.0](LICENSE), unless otherwise stated. Preserve applicable copyright, license and attribution notices, including [NOTICE](NOTICE), and identify modifications as required by the license. Third-party components retain their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Media, third-party application interfaces and trademarks are not relicensed as WSM source code.
+Bug reports should include WSM version, Windows version, reproduction steps and a redacted diagnostic report. Do not attach VM disks, Apple packages, passwords or SSH keys.
 
-## Acknowledgments
+- [Contributing](CONTRIBUTING.md) · [Support](SUPPORT.md) · [Security reports](SECURITY.md)
+- [Changelog](CHANGELOG.md) · [Releases](https://github.com/Skeezad/WSM/releases) · [Issues](https://github.com/Skeezad/WSM/issues)
 
-WSM builds on work from QEMU, reims-vgpu, OpenCore, EDK2 and other upstream projects. macOS and related marks belong to Apple Inc.; Windows belongs to Microsoft Corporation. WSM is an independent project and is not affiliated with either company.
+## Maintainer, source and licenses
+
+**Skeezad** develops and maintains this WSM edition, including the redesigned launcher, Persian support, desktop/launch refinements, local package setup and the opt-in release updater.
+
+WSM source is distributed under [Apache-2.0](LICENSE) unless a component says otherwise. Existing WSM source attribution is recorded in [NOTICE](NOTICE); bundled dependencies keep their own licenses. QEMU, reims-vgpu and the graphics translation components have separate source and redistribution requirements. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), [LICENSES](LICENSES) and [runtime source/patch references](packaging/patches/QEMU-SOURCES.txt).
+
+No Apple operating-system image or installer is included in this repository. macOS and Apple application interfaces belong to Apple; Windows belongs to Microsoft. WSM is an independent project with no affiliation or endorsement from Apple or Microsoft.

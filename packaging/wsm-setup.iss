@@ -18,6 +18,9 @@ AppId={#AppIdValue}
 AppName=WSM
 AppVersion={#MyAppVersion}
 AppPublisher=Skeezad
+AppPublisherURL=https://github.com/Skeezad
+AppSupportURL=https://github.com/Skeezad/WSM/issues
+AppUpdatesURL=https://github.com/Skeezad/WSM/releases
 DefaultDirName={localappdata}\Programs\WSM
 DefaultGroupName=WSM
 UsePreviousAppDir=yes
@@ -51,6 +54,7 @@ Name: "{autoprograms}\WSM"; Filename: "{app}\bin\WsmManager.exe"; WorkingDir: "{
 Name: "{autodesktop}\WSM"; Filename: "{app}\bin\WsmManager.exe"; WorkingDir: "{app}\bin"; Tasks: desktopicon
 [Run]
 Filename: "{app}\bin\WsmManager.exe"; Description: "Launch WSM"; Flags: nowait postinstall skipifsilent unchecked
+Filename: "{app}\bin\WsmManager.exe"; Flags: nowait runasoriginaluser; Check: RestartAfterUpdate
 #endif
 
 [Code]
@@ -64,6 +68,11 @@ const
   OPEN_EXISTING_FILE = 3;
   FILE_FLAG_BACKUP_SEMANTICS = $02000000;
   INVALID_HANDLE = -1;
+
+function RestartAfterUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:RESTARTWSM|0}') = '1';
+end;
 
 function CreateFileW(lpFileName: String; dwDesiredAccess, dwShareMode: Cardinal; lpSecurityAttributes: Cardinal;
   dwCreationDisposition, dwFlagsAndAttributes: Cardinal; hTemplateFile: THandle): THandle;

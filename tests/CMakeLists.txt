@@ -78,3 +78,7 @@ add_executable(wsm_recovery_language_tests wsm_recovery_language_tests.cpp)
 target_link_libraries(wsm_recovery_language_tests PRIVATE wsm-appman)
 target_compile_definitions(wsm_recovery_language_tests PRIVATE WSM_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/setup_assistant")
 add_test(NAME wsm_recovery_language_tests COMMAND wsm_recovery_language_tests)
+
+add_executable(wsm_updater_tests wsm_updater_tests.cpp)
+target_link_libraries(wsm_updater_tests PRIVATE wsm-appman)
+add_test(NAME wsm_updater_tests COMMAND wsm_updater_tests)

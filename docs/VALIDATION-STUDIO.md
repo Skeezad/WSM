@@ -1,5 +1,12 @@
 # Local Studio validation — 2026-12-18
 
+## GitHub release update
+
+- 19 native suites and 48 JavaScript tests passed. Release tests cover escaped notes, stable versions, prerelease/draft rejection, exact repository/asset matching, size/digest checks and user-triggered installation.
+- An isolated headless Edge instance exercised notification, no install without a click, a stopped-VM error, persistent per-version dismissal, manual review, next-version notification, text-only untrusted notes and the missing-installer guard. No browser page errors remained after fixing desktop state initialization before the first status refresh.
+- Documentation screenshots use demonstration responses and illustrative library icons. No personal guest window or file was captured for publication.
+- The Inno Setup compiler installation was blocked by automatic tool approval, so no new installer executable or production end-to-end self-update is claimed. Installer source and the release contract are included; the portable ZIP remains usable.
+
 ## WSM 1.0.0 launch update
 
 - All four WSM executables report ProductVersion `1.0.0` and CompanyName `Skeezad`; CLI and HTTP health use the same version constants. Installer defaults, main UI and setup footer match.

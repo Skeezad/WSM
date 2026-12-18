@@ -3,6 +3,8 @@
 // WSM library. Talks to wsmd on 127.0.0.1:17421. Never shows virtualization vocabulary to the user.
 const API = location.origin.startsWith("http") ? location.origin : "http://127.0.0.1:17421";
 const $ = (id) => document.getElementById(id);
+let desktopPending = false;
+let desktopRevision = 0;
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const SYSTEM_APPS = [
   { id: "com.apple.finder", name: "Finder", path: "/System/Library/CoreServices/Finder.app" },
@@ -549,7 +551,6 @@ function setSettings(open) {
 }
 // Settings shows one section at a time, picked on the left.
 function loadSettingsPage(name) {
-  clearTimeout(updatePoll);
   switch (name) {
     case "general":
       refreshAutoStart();
@@ -758,42 +759,84 @@ $("graphics-toggle").onclick = async () => {
 };
 
 // ---------- WSM updates ----------
-let updateState = null, updatePoll = null;
+let updateState = null, updatePoll = null, updatePending = false, updatePrompted = "";
+function updateBytes(bytes) { return ((Math.max(0, Number(bytes) || 0) / 1048576).toFixed(1)) + " MB"; }
+function dismissUpdate() {
+  if (updateState?.latest) try { localStorage.setItem("wsm.update.dismissed", updateState.latest); } catch {}
+  $("update-dialog").close();
+}
+function showUpdate() {
+  if (!updateState?.available) return;
+  renderUpdateDialog();
+  if (!$("update-dialog").open) $("update-dialog").showModal();
+}
+function renderUpdateDialog() {
+  const u = updateState;
+  if (!u) return;
+  $("update-title").textContent = u.title || "WSM " + u.latest;
+  $("update-version-line").textContent = u.current + " → " + u.latest + " · Skeezad";
+  // Release text is untrusted. Never turn notes into HTML or executable links.
+  $("update-notes").textContent = u.notes || "No release notes were provided.";
+  $("update-install").disabled = !!(u.installing || !u.installable || u.checking);
+  $("update-dialog-error").textContent = u.error || (u.available && !u.installable ? "The verified Windows installer is not available yet. Check again later." : "");
+  $("update-progress-wrap").hidden = !u.installing;
+  $("update-progress").value = u.size ? Math.min(100, u.downloaded * 100 / u.size) : 0;
+  $("update-progress-label").textContent = u.phase === "verifying" ? "Verifying SHA-256…" :
+    u.phase === "launching" ? "Starting the installer… WSM will reopen after the update." :
+    updateBytes(u.downloaded) + " / " + updateBytes(u.size);
+}
 async function refreshUpdate() {
-  let u;
-  try { u = await api("/api/update/status"); } catch { return; }
-  updateState = u;
-  $("update-current").textContent = u.current || "";
-  const b = $("update-action"), note = $("update-note");
-  const auto = $("update-auto"); auto.setAttribute("aria-pressed", String(!!u.automatic)); auto.textContent = u.automatic ? "On" : "Off";
-  b.disabled = !!(u.checking || u.installing);
-  if (u.installing) { note.textContent = `Installing WSM ${u.latest}… WSM closes and opens again.`; b.textContent = "Updating"; }
-  else if (u.checking) { note.textContent = "Checking for updates…"; b.textContent = "Checking"; }
-  else if (u.available) { note.textContent = `WSM ${u.latest} is available.` + (u.winget ? " It installs through winget." : ""); b.textContent = `Update to ${u.latest}`; }
-  else if (u.error) { note.textContent = u.error; b.textContent = "Check now"; }
-  else if (u.checked_at) { note.textContent = `Up to date. Last checked ${new Date(u.checked_at * 1000).toLocaleString()}.`; b.textContent = "Check now"; }
-  else { note.textContent = "Checks for updates once a day."; b.textContent = "Check now"; }
+  if (updatePending) return;
+  updatePending = true;
   clearTimeout(updatePoll);
-  if (u.checking && $("settings").classList.contains("open")) updatePoll = setTimeout(refreshUpdate, 1500);
+  try {
+    const u = await api("/api/update/status");
+    updateState = u;
+    $("update-current").textContent = u.current || "";
+    const b = $("update-action"), note = $("update-note");
+    b.disabled = !!(u.checking || u.installing);
+    b.textContent = u.installing ? "Updating" : u.checking ? "Checking" : "Check now";
+    note.textContent = u.installing ? "Downloading and verifying the update…" : u.checking ? "Checking for updates…" :
+      u.error || (u.available ? "WSM " + u.latest + " is available." : u.no_release ? "No stable release has been published yet." :
+      u.checked_at ? "Up to date. Last checked " + new Date(u.checked_at * 1000).toLocaleString() + "." : "Checks for updates once a day.");
+    $("update-banner").hidden = !u.available;
+    $("update-banner-version").textContent = "WSM " + u.latest + " · Skeezad";
+    $("update-details").hidden = !u.available;
+    renderUpdateDialog();
+    let dismissed = "";
+    try { dismissed = localStorage.getItem("wsm.update.dismissed") || ""; } catch {}
+    if (u.available && !u.installing && !u.error && updatePrompted !== u.latest && dismissed !== u.latest &&
+        !document.querySelector("dialog[open]")) {
+      updatePrompted = u.latest;
+      showUpdate();
+    }
+  } catch {
+    $("update-note").textContent = "Couldn't check for updates. Try again.";
+  } finally {
+    updatePending = false;
+    updatePoll = setTimeout(refreshUpdate, updateState?.checking || updateState?.installing ? 1000 : 60000);
+  }
 }
 $("update-action").onclick = async () => {
-  if (updateState?.available) {
-    if (!confirm(`Install WSM ${updateState.latest} now? macOS shuts down and WSM closes during the update. Save your work in Mac apps first.`)) return;
-    $("update-action").disabled = true;
-    const r = await api("/api/update/install", { method: "POST" });
-    if (!r.ok) toast(r.error || "The update couldn't be started.", "bad");
-    else toast("Installing the update. WSM opens again when it's done.");
-  } else {
-    await api("/api/update/check", { method: "POST" });
-  }
+  try { await api("/api/update/check", {method:"POST"}); } catch { toast("Couldn't check for updates. Try again.", "bad"); }
   refreshUpdate();
 };
-$("update-auto").onclick = async () => {
-  const on = $("update-auto").getAttribute("aria-pressed") !== "true";
-  const r = await api("/api/update/auto", { method: "POST", body: on ? "on" : "off" });
-  if (!r.ok) toast("Couldn't change the update setting.", "bad");
-  refreshUpdate();
+$("update-install").onclick = async () => {
+  if (!updateState?.installable || updateState.installing) return;
+  $("update-install").disabled = true;
+  try {
+    const r = await api("/api/update/install", {method:"POST"});
+    if (!r.ok) { $("update-dialog-error").textContent = r.error || "The update couldn't be started."; return; }
+    await refreshUpdate();
+  } catch { $("update-dialog-error").textContent = "The update couldn't be started."; }
+  finally { $("update-install").disabled = !!updateState?.installing; }
 };
+$("update-review").onclick = showUpdate;
+$("update-details").onclick = showUpdate;
+$("update-later").onclick = dismissUpdate;
+$("update-close").onclick = dismissUpdate;
+$("update-dialog").addEventListener("cancel", event => { event.preventDefault(); dismissUpdate(); });
+setTimeout(refreshUpdate, 5000);
 
 async function refreshUiScale() {
   let r;
@@ -1162,8 +1205,6 @@ setInterval(syncMotion, 2000);   // animations that started since (a new state, 
 syncMotion();
 
 // Full desktop and separate app windows share the same running macOS session.
-let desktopPending = false;
-let desktopRevision = 0;
 function renderDesktopButton() {
   const button = $("open-desktop");
   button.disabled = desktopPending || !!state.setup?.running;

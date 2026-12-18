@@ -136,5 +136,22 @@
   "macOS is installing. Several restarts are normal; progress can stay at one stage while files are expanded.": "macOS در حال نصب است. چند بار راه‌اندازی مجدد طبیعی است و هنگام بازشدن فایل‌ها ممکن است درصد مدتی ثابت بماند.",
   "The first login takes longer. WSM is preparing the account and completing Apple's setup screens.": "ورود اول طولانی‌تر است. WSM حساب کاربری را آماده و مراحل اولیهٔ اپل را تکمیل می‌کند.",
   "Connecting the desktop and finishing application integration.": "در حال اتصال دسکتاپ و تکمیل یکپارچه‌سازی برنامه‌ها.",
-  "Setup needs attention. Read the error below, save diagnostics, then retry. Your local package is preserved.": "نصب به بررسی نیاز دارد. خطای زیر را بخوانید، گزارش را ذخیره و دوباره تلاش کنید. پکیج محلی شما حفظ شده است."
+  "Setup needs attention. Read the error below, save diagnostics, then retry. Your local package is preserved.": "نصب به بررسی نیاز دارد. خطای زیر را بخوانید، گزارش را ذخیره و دوباره تلاش کنید. پکیج محلی شما حفظ شده است.",
+  "New WSM release": "نسخهٔ جدید WSM",
+  "See what's new": "مشاهدهٔ تغییرات",
+  "Release notes": "تغییرات نسخه",
+  "A fresh WSM is ready.": "نسخهٔ تازهٔ WSM آماده است.",
+  "Updates come from Skeezad/WSM on GitHub. WSM asks before downloading or installing a new build.": "به‌روزرسانی‌ها از مخزن Skeezad/WSM در گیت‌هاب می‌آیند. دانلود و نصب نسخهٔ تازه فقط با انتخاب شما انجام می‌شود.",
+  "Save your work and shut down macOS in Settings before updating WSM. Your macOS disk, apps and settings stay.": "پیش از به‌روزرسانی WSM، کارتان را ذخیره و macOS را از تنظیمات خاموش کنید. دیسک مک، برنامه‌ها و تنظیمات شما حفظ می‌شوند.",
+  "Download & update": "دانلود و به‌روزرسانی",
+  "Later": "بعداً",
+  "Close update details": "بستن جزئیات به‌روزرسانی",
+  "No release notes were provided.": "برای این نسخه توضیحی ثبت نشده است.",
+  "No stable release has been published yet.": "هنوز نسخهٔ پایدار منتشر نشده است.",
+  "The verified Windows installer is not available yet. Check again later.": "نصب‌کنندهٔ تأییدشدهٔ ویندوز هنوز آماده نیست. بعداً بررسی کنید.",
+  "Verifying SHA-256…": "در حال بررسی SHA-256…",
+  "Starting the installer… WSM will reopen after the update.": "در حال اجرای نصب‌کننده… WSM پس از به‌روزرسانی دوباره باز می‌شود.",
+  "Downloading and verifying the update…": "در حال دانلود و بررسی به‌روزرسانی…",
+  "Couldn't check for updates. Try again.": "بررسی به‌روزرسانی ممکن نشد. دوباره تلاش کنید.",
+  "Save your work and shut down macOS in Settings before updating WSM.": "کارتان را ذخیره و پیش از به‌روزرسانی WSM، مک را از تنظیمات خاموش کنید."
 }

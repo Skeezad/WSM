@@ -789,18 +789,14 @@ int main() {
         return streamer.launch_app(id,error,info.bundle_path);
     });
     wsm::runtime::UsbBridge usb_bridge(wsm_root);
-    // Update checks: first a few minutes after start (never competing with a cold boot), then
-    // the updater's own once-a-day rule; automatic installs only while macOS is stopped.
-    std::thread([&] {
-        Sleep(3 * 60 * 1000);
-        for (;;) {
-            const bool stopped = runtime.status().pid == 0 && !provisioner.busy() && !installer.busy() &&
-                                 !macos27_builder.busy() &&
-                                 !std::filesystem::exists(wsm_root + "\\runtime\\config\\setup-running");
-            updater.tick(stopped);
-            Sleep(10 * 60 * 1000);
+    // Owned clock: metadata after startup, then daily. Nothing installs without consent.
+    std::jthread update_clock([&](std::stop_token stop) {
+        int countdown = 30;
+        while (!stop.stop_requested()) {
+            if (--countdown <= 0) { updater.tick(); countdown = 600; }
+            Sleep(1000);
         }
-    }).detach();
+    });
 
     wsm::compositor::InputCallbacks input_cbs{};
     input_cbs.on_key = [&](const wsm::proto::InputKeyEvent& ev) {
@@ -1825,19 +1821,12 @@ int main() {
             updater.check_async();
             resp = http_response(200, "OK", "{\"ok\":true}");
         } else if (method == "POST" && path == "/api/update/auto") {
-            const std::string value = extract_http_body(req);
-            if (value != "on" && value != "off") resp = http_response(400, "Bad Request", "{\"ok\":false}");
-            else { updater.set_automatic(value == "on"); resp = http_response(200, "OK", "{\"ok\":true}"); }
+            resp = http_response(410, "Gone", "{\"ok\":false,\"error\":\"Updates require your approval.\"}");
         } else if (method == "POST" && path == "/api/update/install") {
-            // The installer replaces WSM's programs only while macOS is stopped: shut it down
-            // the same way Settings > Shut down does, then hand over to the installer.
             std::string upd_err;
             if (provisioner.busy() || installer.busy()) upd_err = "Wait until setup or the app installation has finished.";
             else if (macos27_builder.busy()) upd_err = "Wait until macOS 27 is built.";
-            if (upd_err.empty() && runtime.status().pid) {
-                if (streamer.watching()) streamer.quick("sudo shutdown -h now", nullptr, 5000);
-                if (!runtime.shutdown(upd_err) && upd_err.empty()) upd_err = "macOS didn't shut down.";
-            }
+            else if (runtime.status().pid) upd_err = "Save your work and shut down macOS in Settings before updating WSM.";
             if (upd_err.empty() && updater.install(upd_err)) resp = http_response(200, "OK", "{\"ok\":true}");
             else resp = http_response(409, "Conflict", "{\"ok\":false,\"error\":\"" + json_escape_str(upd_err) + "\"}");
         } else if (method == "GET" && path == "/api/macos27/status") {

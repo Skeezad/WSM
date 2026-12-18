@@ -3,7 +3,7 @@ const code=fs.readFileSync(require.resolve("../src/wsm-manager/app.js"),"utf8");
 function dashboard(api){
  const nodes={},notices=[],state={runtime:"ready",setup:null,desktopOpen:false,desktopFrame:false};
  const $=id=>nodes[id]??(nodes[id]={setAttribute(k,v){this[k]=v}});
- const context=vm.createContext({state,$,api,AbortSignal,location:{},refreshRuntime(){},toast:m=>notices.push(m)});
+ const context=vm.createContext({state,$,api,AbortSignal,desktopPending:false,desktopRevision:0,location:{},refreshRuntime(){},toast:m=>notices.push(m)});
  vm.runInContext(code.slice(code.indexOf("// Full desktop and separate"),code.indexOf("// Library navigation.")),context);
  return {nodes,notices,state,run:()=>vm.runInContext("toggleDesktop()",context),context};
 }
