@@ -130,6 +130,8 @@ cargo test --manifest-path vendor/reims-util/Cargo.toml --locked
 
 Local validation covers 19 native suites and 48 JavaScript tests. The update dialog was also checked in an isolated real browser with demonstration responses. Previous package-import validation verified a real Apple package and Recovery; a clean install on a second PC and a full production self-update remain separate end-to-end checks. Details: [validation record](docs/VALIDATION-STUDIO.md).
 
+The published **1.0.0** cloud build additionally passed 62 Windows Rust tests and actual installer fresh-install/upgrade tests on a disposable Windows runner, including a Unicode installation path, preservation of runtime markers and refusal of a locked runtime. [Build provenance](https://github.com/Skeezad/WSM/releases/download/v1.0.0/build-info.json) records the source commit and pinned dependencies.
+
 ## Contributing and support
 
 Bug reports should include WSM version, Windows version, reproduction steps and a redacted diagnostic report. Do not attach VM disks, Apple packages, passwords or SSH keys.
