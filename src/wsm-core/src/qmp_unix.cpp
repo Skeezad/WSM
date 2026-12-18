@@ -185,6 +185,7 @@ QmpUnixClient::QmpUnixClient(std::string socket_path) : socket_path_(std::move(s
         socket_path_ = (n > 0 && n < MAX_PATH) ? std::string(env, n)
                                                : resolve_wsm_root() + "\\runtime\\reims-ctl\\vms\\wsm-default\\qmp.sock";
     }
+    socket_path_ = qmp_socket_path(socket_path_);
 }
 
 bool QmpUnixClient::execute(const std::string& json_cmd, std::string& response, uint32_t timeout_ms) const {
@@ -399,7 +400,7 @@ std::once_flag g_wsa_once;
 }
 
 QmpSession::QmpSession(std::string own_socket, std::string fallback_socket)
-    : own_(std::move(own_socket)), fallback_(std::move(fallback_socket)), mu_(new std::mutex) {
+    : own_(qmp_socket_path(own_socket)), fallback_(qmp_socket_path(fallback_socket)), mu_(new std::mutex) {
     std::call_once(g_wsa_once, [] { WSADATA w{}; WSAStartup(MAKEWORD(2, 2), &w); });
 }
 

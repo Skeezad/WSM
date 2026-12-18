@@ -587,7 +587,8 @@ void Provisioner::apply_install_io_profile() {
     if (fs::exists(root_ + "\\runtime\\config\\runtime-ready.json") || vm_running()) return;
     const std::string toml = read_all(vm_dir_ + "\\vm.toml");
     if (toml.find("wsmpayload") != std::string::npos || toml.find("wsm-cap.sock") != std::string::npos) return;
-    if (toml.find("cache.no-flush=on") != std::string::npos) return;
+    if (toml.find("cache.no-flush=on") != std::string::npos &&
+        toml.find(qemu_option_path(wsm::core::qmp_socket_path(vm_dir_ + "/qmp.sock"))) != std::string::npos) return;
     reims("set " + vm_ + " --extra-args \"-set drive.disk.l2-cache-size=32M -set drive.disk.cache.no-flush=on" + wsm_base_extra_args(vm_dir_) + "\"");
 }
 
@@ -1288,8 +1289,8 @@ bool Provisioner::step_first_boot_setup() {
         std::string d = vm_dir_;
         for (auto& c : d) if (c == '\\') c = '/';
         reims("set " + vm_ + " --extra-args \"-vnc 127.0.0.1:15,display=gfx -set drive.disk.detect-zeroes=on -set drive.disk.l2-cache-size=32M"
-              " -qmp " + qemu_extra_arg("unix:" + qemu_option_path(d) + "/wsm-in.sock,server=on,wait=off") +
-              " -qmp " + qemu_extra_arg("unix:" + qemu_option_path(d) + "/wsm-cap.sock,server=on,wait=off") +
+              " -qmp " + qemu_extra_arg("unix:" + qemu_option_path(wsm::core::qmp_socket_path(d + "/wsm-in.sock")) + ",server=on,wait=off") +
+              " -qmp " + qemu_extra_arg("unix:" + qemu_option_path(wsm::core::qmp_socket_path(d + "/wsm-cap.sock")) + ",server=on,wait=off") +
               wsm_base_extra_args(vm_dir_) + "\"");
     }
     std::error_code ec;

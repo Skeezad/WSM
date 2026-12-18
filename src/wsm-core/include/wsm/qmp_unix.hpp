@@ -1,4 +1,5 @@
 #pragma once
+#include "wsm/qmp_path.hpp"
 #include <cstdint>
 #include <string>
 #include <utility>

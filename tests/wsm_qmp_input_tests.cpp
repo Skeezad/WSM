@@ -23,8 +23,10 @@ static void respond(SOCKET socket, const char* text) {
 int main() {
     WSADATA winsock{};
     if (WSAStartup(MAKEWORD(2, 2), &winsock)) return 1;
-    const auto path = (std::filesystem::temp_directory_path() /
+    const auto logical = (std::filesystem::temp_directory_path() / std::string(150, 'x') /
         ("wsm-qmp-input-test-" + std::to_string(GetCurrentProcessId()) + ".sock")).string();
+    const auto path = wsm::core::qmp_socket_path(logical);
+    if (path == logical || path != wsm::core::qmp_socket_path(logical)) return 1;
     if (std::filesystem::exists(path) || path.size() >= sizeof(SOCKADDR_UN{}.sun_path)) return 1;
     SOCKET listener = socket(AF_UNIX, SOCK_STREAM, 0);
     SOCKADDR_UN address{}; address.sun_family = AF_UNIX;
@@ -50,7 +52,7 @@ int main() {
         if (retried_release) respond(client, "{\"return\":{}}\n");
         closesocket(client);
     });
-    const bool result = wsm::core::QmpUnixClient(path).send_key_combo({"ctrl", "c"}, 0);
+    const bool result = wsm::core::QmpUnixClient(logical).send_key_combo({"ctrl", "c"}, 0);
     server.join(); closesocket(listener);
     std::error_code ec; std::filesystem::remove(path, ec);
     WSACleanup();

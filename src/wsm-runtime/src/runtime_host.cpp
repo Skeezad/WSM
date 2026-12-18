@@ -266,9 +266,9 @@ void RuntimeHost::apply_profile() {
     // held open for input and frame capture (QEMU serves one client per QMP socket).
     std::string d = vm_dir_;
     for (auto& c : d) if (c == '\\') c = '/';
-    if (all.find("unix:" + d + "/wsm-cap.sock") == std::string::npos ||
+    if (all.find("unix:" + qemu_option_path(wsm::core::qmp_socket_path(d + "/wsm-cap.sock"))) == std::string::npos ||
         all.find("l2-cache-size=32M") == std::string::npos ||
-        all.find("unix:" + d + "/qmp.sock") == std::string::npos ||
+        all.find("unix:" + qemu_option_path(wsm::core::qmp_socket_path(d + "/qmp.sock"))) == std::string::npos ||
         has_work_disk() != (all.find("id=wsmwork") != std::string::npos)) {
         reims("set " + vm_ + " --extra-args \"" + wsm_extra_args() + "\"");
     }
@@ -312,8 +312,8 @@ std::string RuntimeHost::wsm_extra_args() const {
     std::string d = vm_dir_;
     for (auto& c : d) if (c == '\\') c = '/';
     std::string a = "-vnc 127.0.0.1:15,display=gfx -set drive.disk.detect-zeroes=on -set drive.disk.l2-cache-size=32M"
-                    " -qmp " + qemu_extra_arg("unix:" + qemu_option_path(d) + "/wsm-in.sock,server=on,wait=off") +
-                    " -qmp " + qemu_extra_arg("unix:" + qemu_option_path(d) + "/wsm-cap.sock,server=on,wait=off") +
+                    " -qmp " + qemu_extra_arg("unix:" + qemu_option_path(wsm::core::qmp_socket_path(d + "/wsm-in.sock")) + ",server=on,wait=off") +
+                    " -qmp " + qemu_extra_arg("unix:" + qemu_option_path(wsm::core::qmp_socket_path(d + "/wsm-cap.sock")) + ",server=on,wait=off") +
                     wsm_base_extra_args(vm_dir_);
     if (has_work_disk()) a += " " + work_disk_extra_args(vm_dir_ + "\\" + kWorkDisk);
     return a;
