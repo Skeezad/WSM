@@ -4,6 +4,7 @@
 
 use crate::opencore::{self, added, config, smbios};
 use crate::progress::{self, JsonReporter, Reporter, TextReporter};
+// Modified for WSM by Skeezad, 2026-12-18: local package and verified Recovery cache support.
 use crate::{installer, recovery};
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};

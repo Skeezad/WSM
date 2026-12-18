@@ -14,6 +14,7 @@
 //! image holding it and the recovery image of the same macOS, from which Recovery installs it
 //! without the network.
 
+// Modified for WSM by Skeezad, 2026-12-18: read-only local import, integrity checks and regression tests.
 use crate::chunklist::{ChunkCheck, Chunklist};
 use crate::http::{self, Check, Dest, Download, Headers};
 use crate::image::{self, Data, Fs, Volume};
