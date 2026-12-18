@@ -1,0 +1,122 @@
+name: Build and publish WSM
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version already set in source (X.Y.Z)
+        required: true
+        default: '1.0.0'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wsm-release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Windows x64 build, tests and release
+    runs-on: windows-2022
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate release version
+        shell: pwsh
+        run: |
+          if ($env:VERSION -notmatch '^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$') { throw 'Use X.Y.Z' }
+          $header = Get-Content src/wsm-runtime/include/wsm/version.hpp -Raw
+          if (!$header.Contains('#define WSM_VERSION_STRING "' + $env:VERSION + '"')) { throw 'Source and release versions differ' }
+      - name: Fetch and verify pinned runtime dependencies on the runner
+        shell: pwsh
+        run: ./packaging/fetch-cloud-runtime.ps1 -DownloadDir "$env:RUNNER_TEMP/wsm-dependencies"
+      - name: Obtain pinned WebView2 SDK
+        shell: pwsh
+        run: |
+          $version = '1.0.4370.26'
+          Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$version/microsoft.web.webview2.$version.nupkg" -OutFile "$env:RUNNER_TEMP/webview2.zip"
+          Expand-Archive -LiteralPath "$env:RUNNER_TEMP/webview2.zip" -DestinationPath third_party/webview2
+      - name: Build native WSM from this source
+        run: |
+          cmake -S . -B build/release -G "Visual Studio 17 2022" -A x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build/release --config Release --parallel 3
+      - name: Test native WSM and launcher behavior
+        run: |
+          ctest --test-dir build/release -C Release --output-on-failure -R "^(wsm_app_sync_tests|wsm_child_process_tests|wsm_qmp_input_tests|wsm_qmp_inheritance_tests|wsm_runtime_storage_tests|wsm_macos27_tests|wsm_graphics_fallback_tests|wsm_webdav_tests|wsm_host_timezone_tests|wsm_updater_tests|wsm_launch_pipeline_tests|wsm_desktop_pixels_tests)$"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test tests/*.test.cjs
+      - name: Build and test the modified local-package importer
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal
+          if ($LASTEXITCODE) { throw 'Rust toolchain installation failed' }
+          cargo +1.98.1 test --manifest-path vendor/reims-util/Cargo.toml --locked
+          if ($LASTEXITCODE) { throw 'Importer tests failed' }
+          cargo +1.98.1 build --manifest-path vendor/reims-util/Cargo.toml --release --locked
+          if ($LASTEXITCODE) { throw 'Importer compilation failed' }
+      - name: Stage a clean portable release
+        shell: pwsh
+        run: |
+          ./packaging/build-release.ps1 -Version $env:VERSION -NoZip -BinDir ./build/release/bin/Release
+          $stage = "dist/WSM-$env:VERSION-win64"
+          foreach ($file in @('README.md','README.fa.md','BUILD-WINDOWS.md','CHANGELOG.md','CONTRIBUTING.md','SUPPORT.md','SECURITY.md')) { Copy-Item -LiteralPath $file -Destination $stage }
+          Copy-Item -LiteralPath docs -Destination "$stage/docs" -Recurse
+          New-Item -ItemType Directory -Force "$stage/licenses/upstream-runtime" | Out-Null
+          foreach ($directory in @('licenses','LICENSES')) {
+            $from = Join-Path $env:WSM_UPSTREAM_ROOT $directory
+            if (Test-Path -LiteralPath $from) { Copy-Item -LiteralPath $from -Destination "$stage/licenses/upstream-runtime/$directory" -Recurse }
+          }
+          foreach ($file in @('LICENSE','NOTICE','THIRD_PARTY_NOTICES.md')) {
+            $from = Join-Path $env:WSM_UPSTREAM_ROOT $file
+            if (Test-Path -LiteralPath $from) { Copy-Item -LiteralPath $from -Destination "$stage/licenses/upstream-runtime/$file" }
+          }
+          foreach ($binary in @('wsm','wsmd','WsmManager','wsmlaunch')) {
+            $version = (Get-Item "$stage/bin/$binary.exe").VersionInfo
+            if ($version.ProductVersion -ne $env:VERSION -or $version.CompanyName -ne 'Skeezad') { throw 'WSM executable branding mismatch' }
+          }
+          & "$stage/runtime/reims-ctl/qemu/current/bin/qemu-system-x86_64.exe" --version
+          if ($LASTEXITCODE) { throw 'Bundled QEMU cannot load on clean Windows' }
+          & "$stage/cache/cargo/bin/reims-util.exe" --version
+          if ($LASTEXITCODE) { throw 'Bundled importer cannot load on clean Windows' }
+          ./packaging/verify-cloud-stage.ps1 -Stage $stage
+          $zip = "dist/WSM-$env:VERSION-win64.zip"
+          & tar.exe -a -cf $zip -C dist "WSM-$env:VERSION-win64"
+          if ($LASTEXITCODE) { throw 'Portable ZIP failed' }
+          git archive --format=zip --prefix=WSM/ -o "dist/WSM-$env:VERSION-source.zip" HEAD
+          if ($LASTEXITCODE) { throw 'Source ZIP failed' }
+      - name: Compile the Windows installer on the runner
+        shell: pwsh
+        run: |
+          $compiler = 'C:/Program Files (x86)/Inno Setup 6/ISCC.exe'
+          if (!(Test-Path -LiteralPath $compiler)) { throw 'Runner has no Inno Setup compiler' }
+          $stage = (Resolve-Path "dist/WSM-$env:VERSION-win64").Path
+          & $compiler "/DStageDir=$stage" "/DMyAppVersion=$env:VERSION" packaging/wsm-setup.iss
+          if ($LASTEXITCODE) { throw 'Installer compilation failed' }
+      - name: Test fresh install, upgrade and running-runtime refusal
+        shell: pwsh
+        run: ./packaging/test-cloud-installer.ps1 -Version $env:VERSION
+      - name: Record build provenance
+        shell: pwsh
+        run: |
+          @{
+            version=$env:VERSION;creator='Skeezad';source_commit=(git rev-parse HEAD)
+            run_url="https://github.com/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+            runner_os=$env:RUNNER_OS;rust=(rustc +1.98.1 --version)
+            native_build='MSVC x64 Release';importer='built from vendor/reims-util --release --locked'
+            runtime_inputs=(Get-Content packaging/runtime-artifacts.lock.json -Raw | ConvertFrom-Json)
+            validation=@('native headless suites','JavaScript regressions','Rust importer tests','installer fresh/upgrade/refusal smoke')
+          } | ConvertTo-Json -Depth 12 | Set-Content dist/build-info.json -Encoding utf8
+      - name: Upload verified artifacts and publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./packaging/publish-cloud-release.ps1 -Version $env:VERSION

@@ -2,6 +2,16 @@
 
 Owner and maintainer: **Skeezad**. Canonical repository: **https://github.com/Skeezad/WSM**.
 
+## Cloud build without uploading a local binary
+
+Open **Actions → Build and publish WSM → Run workflow**, select the source branch and enter its existing version, such as `1.0.0`. No ZIP needs to be uploaded from the maintainer's PC.
+
+The Windows runner downloads the pinned WebView2 SDK, compiles WSM and the modified Rust importer, runs native/JavaScript/Rust tests, builds the portable ZIP and Inno Setup installer, and tests fresh installation and upgrade preservation on the disposable runner. It publishes only after all checks pass and GitHub confirms the uploaded asset sizes and SHA-256 digests. A failed upload leaves a draft; an existing release is never overwritten.
+
+Unchanged QEMU/GPU/runtime dependencies are downloaded on the runner from a fixed upstream release. Both archives are SHA-256 pinned in `packaging/runtime-artifacts.lock.json`; the core runtime binaries are also compared with the dependency fingerprints used during local testing. This is a source build of this WSM edition and the modified importer, with pinned prebuilt third-party runtime components. The upstream source archive and original notices are retained, and `build-info.json` records exact inputs and the source commit.
+
+Published assets: `WSM-Setup-X.Y.Z.exe`, `WSM-X.Y.Z-win64.zip`, this edition's source ZIP, the pinned runtime source snapshot, `SHA256SUMS.txt`, `build-info.json` and `wsm-update.json`. No Apple package or personal macOS disk is uploaded. The live macOS installation/performance checks remain separate from the cloud installer smoke tests.
+
 ## Publish a release
 
 1. Change `src/wsm-runtime/include/wsm/version.hpp`, the root CMake project version, UI/setup version labels, installer default and packaging default together. Run `tests/version.test.cjs` and all relevant tests.

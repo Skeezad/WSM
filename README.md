@@ -117,6 +117,8 @@ Recent foreground apps can have a bounded portion of their executable data warme
 
 Read [BUILD-WINDOWS.md](BUILD-WINDOWS.md) for SDK versions and runtime packaging inputs. Native components use **C++20, MSVC and CMake**; the bundled package importer uses **Rust**. Building the C++ targets alone does not produce a complete runtime distribution.
 
+Maintainers can build and publish directly on GitHub through [**Actions → Build and publish WSM**](https://github.com/Skeezad/WSM/actions/workflows/release.yml). The runner compiles this edition, obtains pinned runtime dependencies and uploads the finished packages to Releases. No local binary upload is needed. See [the cloud release guide](docs/UPDATES.md#cloud-build-without-uploading-a-local-binary).
+
 ```powershell
 cmake -S . -B build/native -G "Visual Studio 17 2022" -A x64 -DWSM_WEBVIEW2_DIR=C:/SDK/WebView2
 cmake --build build/native --config Release --parallel 3

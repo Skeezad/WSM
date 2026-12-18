@@ -1,0 +1,23 @@
+{
+  "repository": "mxhm11cr/WSM",
+  "version": "0.2.8",
+  "commit": "24395b0edc5e06e3921f9330cf69354a34f0e8db",
+  "portable": {
+    "url": "https://github.com/mxhm11cr/WSM/releases/download/v0.2.8/WSM-0.2.8-win64.zip",
+    "sha256": "d23e007c9ef57c265b50fac37ac7fd0a33a714e36ea1655891a1e12d9bc2d93c"
+  },
+  "source": {
+    "url": "https://github.com/mxhm11cr/WSM/releases/download/v0.2.8/WSM-0.2.8-source.zip",
+    "sha256": "5c2d2d5d8be8579b7430551091bcaf39d874c65aa0d9f4cfc8f97dfc2b23b7f7"
+  },
+  "testedRuntimeFiles": [
+    {
+      "path": "cache/cargo/bin/reims-ctl.exe",
+      "sha256": "7b05919155c25779bde542610c9c70f7e919d142e34397f6a4781626e36ff8de"
+    },
+    {
+      "path": "runtime/reims-ctl/qemu/current/bin/qemu-system-x86_64.exe",
+      "sha256": "3a2f00e8a47dc83bc8bcf638a8ad3e5871977f0fb08624d9b910249049cc9b64"
+    }
+  ]
+}
